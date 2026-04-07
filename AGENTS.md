@@ -1,0 +1,113 @@
+# 屏幕检测系统 — 项目级 AI 指引
+
+> 本文件为本项目的 AI 助手提供项目上下文与可用技能索引。
+> 后续 Antigravity / Codex 会话打开本工作区时，应自动读取此文件。
+
+## 项目概述
+
+本项目是一个 **Windows-first 本地行为会话记录层**，核心目标：
+1. 采集前台应用、窗口标题、活跃/空闲状态等最小行为事实
+2. 将原始事件聚合为语义化的 **BehaviorSession**
+3. 提供人类可读的时间线 UI 与 OpenClaw 可查询的结构化接口
+
+### 技术栈（已确定 / 推荐）
+
+| 维度 | 选型 |
+|------|------|
+| 平台 | Windows-first |
+| 事件采集 | Win32 API (`SetWinEventHook`, `GetForegroundWindow`, `GetLastInputInfo`) |
+| 本地存储 | SQLite + SQLCipher，密钥存 DPAPI |
+| 接口协议 | MCP-first（本地 HTTP / IPC 备选） |
+| 前端 UI | 待定（WinUI 3 为首选候选） |
+| AI 集成 | OpenClaw 适配器，`write-on-action` 模式 |
+
+### 核心文档
+
+- 实现规格书：`需求文档/第二轮收敛/OpenClaw兼容行为会话记录层实现规格书.md` — **唯一实现真相**
+- 风险报告：`需求文档/第二轮收敛/V1核心风险与解决方案评估报告.md`
+- 评审意见：`需求文档/第二轮收敛/Antigravity独立评审意见与优化建议.md`
+- 验证清单：`需求文档/第二轮收敛/待验证问题与审核重点清单.md`
+
+## 推荐使用的 Skills
+
+以下 skills 位于 `C:\Users\xiepro\.codex\skills\`，在本项目开发过程中可按需调用。
+
+### 🏗️ 架构与设计
+
+| Skill | 路径 | 何时使用 |
+|-------|------|----------|
+| `architecture-review` | `C:\Users\xiepro\.codex\skills\architecture-review\SKILL.md` | 评估系统架构、模块分层、接口边界设计时使用 |
+| `security-threat-model` | `C:\Users\xiepro\.codex\skills\security-threat-model\SKILL.md` | 对行为记录层做威胁建模、枚举信任边界和攻击面时使用 |
+| `security-best-practices` | `C:\Users\xiepro\.codex\skills\security-best-practices\SKILL.md` | 安全最佳实践审查（DPAPI 密钥管理、SQLCipher 配置、本地 token 鉴权等） |
+
+### 🖥️ Windows 桌面开发
+
+| Skill | 路径 | 何时使用 |
+|-------|------|----------|
+| `winui-app` | `C:\Users\xiepro\.codex\skills\winui-app\SKILL.md` | 创建 / 开发 WinUI 3 桌面界面（时间线 UI、今日概览、标签修正入口等） |
+
+### 🔧 开发流程
+
+| Skill | 路径 | 何时使用 |
+|-------|------|----------|
+| `develop-feature` | `C:\Users\xiepro\.codex\skills\develop-feature\SKILL.md` | 新增功能（如会话引擎、标签引擎、提醒模块、MCP 接口）多文件改动时 |
+| `fix-bug` | `C:\Users\xiepro\.codex\skills\fix-bug\SKILL.md` | 处理缺陷、回归、崩溃、输出异常时 |
+| `refactor` | `C:\Users\xiepro\.codex\skills\refactor\SKILL.md` | 代码结构调整（模块拆分、性能优化、接口重构）时 |
+| `review-code` | `C:\Users\xiepro\.codex\skills\review-code\SKILL.md` | 代码评审，检查正确性、安全性、性能与可维护性 |
+
+### 🧪 测试与调试
+
+| Skill | 路径 | 何时使用 |
+|-------|------|----------|
+| `playwright` | `C:\Users\xiepro\.codex\skills\playwright\SKILL.md` | 浏览器自动化测试（如测试 Web UI 界面、MCP 接口调试） |
+| `screenshot` | `C:\Users\xiepro\.codex\skills\screenshot\SKILL.md` | 桌面截图（UI 验证、调试界面问题） |
+
+### 📋 版本控制与交付
+
+| Skill | 路径 | 何时使用 |
+|-------|------|----------|
+| `git` | `C:\Users\xiepro\.codex\skills\git\SKILL.md` | Git 操作、提交、冲突处理与安全回滚 |
+| `yeet` | `C:\Users\xiepro\.codex\skills\yeet\SKILL.md` | 一键 stage → commit → push → 开 PR |
+| `github` | `C:\Users\xiepro\.codex\skills\github\SKILL.md` | GitHub 集成、gh CLI 操作 |
+
+### 📝 文档与知识
+
+| Skill | 路径 | 何时使用 |
+|-------|------|----------|
+| `doc` | `C:\Users\xiepro\.codex\skills\doc\SKILL.md` | 创建/编辑 .docx 文档（如正式规格文档输出） |
+| `word-docx` | `C:\Users\xiepro\.codex\skills\word-docx\SKILL.md` | Word 文档高保真编辑（含样式、修订、兼容性） |
+| `summarize` | `C:\Users\xiepro\.codex\skills\summarize\SKILL.md` | 摘要提取（URL、PDF、文件） |
+| `handoff` | `C:\Users\xiepro\.codex\skills\handoff\SKILL.md` | 跨会话交接、上下文保存或长任务中断续接时使用 |
+
+### 🔍 搜索与研究
+
+| Skill | 路径 | 何时使用 |
+|-------|------|----------|
+| `exa-web-search-free` | `C:\Users\xiepro\.codex\skills\exa-web-search-free\SKILL.md` | 免费 AI 搜索（查询 Win32 API 文档、开源库信息等） |
+| `multi-search-engine` | `C:\Users\xiepro\.codex\skills\multi-search-engine\SKILL.md` | 多搜索引擎集成（中英文技术资料检索） |
+| `openai-docs` | `C:\Users\xiepro\.codex\skills\openai-docs\SKILL.md` | 查询 OpenAI API 文档（如 MCP 协议、Agent SDK 等） |
+
+### 🤖 自我改进
+
+| Skill | 路径 | 何时使用 |
+|-------|------|----------|
+| `self-improving-agent` | `C:\Users\xiepro\.codex\skills\self-improving-agent\SKILL.md` | 捕获错误与修正，持续改进开发质量 |
+| `skill-vetter` | `C:\Users\xiepro\.codex\skills\skill-vetter\SKILL.md` | 安装新 skill 前的安全审查 |
+
+## 开发约定
+
+### 工作准则
+1. **实现规格书是唯一真相**：所有实现必须以 `OpenClaw兼容行为会话记录层实现规格书.md` 为准
+2. **风险报告是决策日志**：被接受的结论只有同步到规格书后才算生效
+3. **隐私优先**：不默认做重隐私采集（截图、录屏、OCR、剪贴板），最小化数据暴露面
+4. **轻干预**：系统只做轻提醒，不做强控制
+
+### 命名规范
+- 事件 ID：`evt_YYYYMMDD_NNN`
+- 会话 ID：`ses_YYYYMMDD_NNN`
+- 标签 ID：`lab_<label_name>`
+- 干预记录 ID：`int_YYYYMMDD_NNN`
+- 规则 ID：`rule_<scope>_<target>_NNN`
+
+### 错误码
+所有接口需支持统一错误码：`INVALID_ARGUMENT`, `INVALID_TIME_RANGE`, `SESSION_NOT_FOUND`, `UNAUTHORIZED_CALLER`, `WRITE_DISABLED`, `BACKEND_UNAVAILABLE`
