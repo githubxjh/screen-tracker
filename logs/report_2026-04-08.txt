@@ -1,0 +1,11 @@
+行为会话报告 - 2026-04-08
+============================================================
+
+会话: ses_20260408_000
+  时间:  08:04:41 → 08:05:39  (58秒)
+  应用:  Antigravity, powershell, Weixin, chrome, wps, Doubao, QQ
+  场景:  focus_work
+  标签:  code_development  [work]
+  置信:  0.88
+  原因:  规则 rule_dev_001 命中（app），apps=['Antigravity', 'powershell', 'Weixin']
+
