@@ -1,3 +1,4 @@
 pywin32==311
 pywin32-ctypes==0.2.3
 psutil==7.2.2
+flask>=3.0

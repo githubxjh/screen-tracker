@@ -1,0 +1,363 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+mcp_server.py — 本地 MCP/HTTP 接口服务
+========================================
+实现规格书 §6 的全部查询接口和写入接口：
+
+  GET  /health                        健康检查
+  POST /mcp/sessions/list             §6.1 list_sessions
+  POST /mcp/sessions/detail           §6.2 get_session_detail
+  POST /mcp/stats                     §6.3 get_stats
+  POST /mcp/interventions/list        §6.4 list_interventions（Phase 0 返回空）
+  POST /mcp/events/submit_ai          §6.5 submit_ai_event
+  POST /mcp/sessions/update_labels    §6.6 update_session_labels
+
+鉴权：本地静态 token（V1 最小鉴权方案）
+      写接口必须在 Authorization 头携带 Bearer <LOCAL_TOKEN>
+      读接口本地信任边界内免鉴权
+
+用法：
+  python mcp_server.py               # 默认 5000 端口
+  python mcp_server.py --port 5001
+"""
+
+import sys
+import json
+import datetime
+import argparse
+import secrets
+import hashlib
+from pathlib import Path
+
+from flask import Flask, request, jsonify, abort
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from storage import Database, DB_PATH
+
+# ──────────────────────────────────────────────────────────────
+# 配置
+# ──────────────────────────────────────────────────────────────
+
+TOKEN_FILE = Path(__file__).resolve().parent.parent / "data" / ".local_token"
+
+def get_or_create_token() -> str:
+    """首次启动生成随机 token，持久化到 data/.local_token"""
+    if TOKEN_FILE.exists():
+        return TOKEN_FILE.read_text().strip()
+    token = secrets.token_hex(32)
+    TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
+    TOKEN_FILE.write_text(token)
+    return token
+
+LOCAL_TOKEN = get_or_create_token()
+
+# ──────────────────────────────────────────────────────────────
+# Flask 应用
+# ──────────────────────────────────────────────────────────────
+
+app = Flask(__name__)
+app.config["JSON_AS_ASCII"] = False
+
+
+def error_resp(code: str, message: str, retryable: bool = False, status: int = 400):
+    return jsonify({"error": {"code": code, "message": message, "retryable": retryable}}), status
+
+
+def require_auth():
+    """验证写接口的 Bearer token"""
+    auth = request.headers.get("Authorization", "")
+    if not auth.startswith("Bearer "):
+        return error_resp("UNAUTHORIZED_CALLER", "Missing Authorization header", status=401)
+    token = auth[7:]
+    # 使用固定时间比较防止时序攻击
+    if not secrets.compare_digest(
+        hashlib.sha256(token.encode()).digest(),
+        hashlib.sha256(LOCAL_TOKEN.encode()).digest()
+    ):
+        return error_resp("UNAUTHORIZED_CALLER", "Invalid token", status=401)
+    return None
+
+
+# ── §0 健康检查 ──────────────────────────────────────────────
+
+@app.get("/health")
+def health():
+    with Database() as db:
+        return jsonify({
+            "status": "ok",
+            "db_path": str(DB_PATH),
+            "event_count": db.event_count(),
+            "session_count": db.session_count(),
+            "server_time": datetime.datetime.now().isoformat(),
+        })
+
+
+# ── §6.1 list_sessions ───────────────────────────────────────
+
+@app.post("/mcp/sessions/list")
+def list_sessions():
+    body = request.get_json(silent=True) or {}
+    tr   = body.get("time_range", {})
+    filt = body.get("filters", {})
+
+    start = tr.get("start")
+    end   = tr.get("end")
+
+    # 基本验证
+    if start and end and start > end:
+        return error_resp("INVALID_TIME_RANGE", "start must be before end")
+
+    try:
+        with Database() as db:
+            rows = db.query_sessions(
+                start=start,
+                end=end,
+                category=filt.get("labels", [None])[0] if filt.get("labels") else None,
+                min_duration_sec=filt.get("min_duration_sec", 0),
+            )
+    except Exception as e:
+        return error_resp("BACKEND_UNAVAILABLE", str(e), retryable=True, status=503)
+
+    items = [
+        {
+            "session_id":     r["session_id"],
+            "started_at":     r["started_at"],
+            "ended_at":       r["ended_at"],
+            "duration_sec":   r["duration_sec"],
+            "primary_source": r["primary_source"],
+            "apps":           json.loads(r["apps_json"]),
+            "candidate_scene": r["candidate_scene"],
+            "label":          r.get("label_name"),
+            "category":       r.get("category_id"),
+        }
+        for r in rows
+    ]
+    return jsonify({"items": items, "total": len(items)})
+
+
+# ── §6.2 get_session_detail ──────────────────────────────────
+
+@app.post("/mcp/sessions/detail")
+def get_session_detail():
+    body       = request.get_json(silent=True) or {}
+    session_id = body.get("session_id")
+
+    if not session_id:
+        return error_resp("INVALID_ARGUMENT", "session_id is required")
+
+    try:
+        with Database() as db:
+            rows = db.query_sessions()           # 简化：全量后过滤
+            matched = [r for r in rows if r["session_id"] == session_id]
+    except Exception as e:
+        return error_resp("BACKEND_UNAVAILABLE", str(e), retryable=True, status=503)
+
+    if not matched:
+        return error_resp("SESSION_NOT_FOUND", f"{session_id} not found", status=404)
+
+    s   = matched[0]
+    apps = json.loads(s["apps_json"])
+    return jsonify({
+        "session": {
+            "session_id":       s["session_id"],
+            "started_at":       s["started_at"],
+            "ended_at":         s["ended_at"],
+            "duration_sec":     s["duration_sec"],
+            "primary_source":   s["primary_source"],
+            "candidate_scene":  s["candidate_scene"],
+            "apps":             apps,
+        },
+        "labels": [
+            {
+                "category_id":  s.get("category_id"),
+                "label_name":   s.get("label_name"),
+                "confidence":   s.get("confidence"),
+                "generated_by": "rule_engine",
+                "is_active":    True,
+            }
+        ] if s.get("label_name") else [],
+        "interventions": [],   # Phase 0: 暂无
+    })
+
+
+# ── §6.3 get_stats ───────────────────────────────────────────
+
+@app.post("/mcp/stats")
+def get_stats():
+    body = request.get_json(silent=True) or {}
+    tr   = body.get("time_range", {})
+    start = tr.get("start")
+    end   = tr.get("end")
+
+    if start and end and start > end:
+        return error_resp("INVALID_TIME_RANGE", "start must be before end")
+
+    try:
+        with Database() as db:
+            rows = db.get_stats(start=start, end=end)
+    except Exception as e:
+        return error_resp("BACKEND_UNAVAILABLE", str(e), retryable=True, status=503)
+
+    items = [
+        {
+            "group":         r["category"],
+            "duration_sec":  r["total_sec"] or 0,
+            "session_count": r["session_count"],
+        }
+        for r in rows
+    ]
+    return jsonify({"items": items})
+
+
+# ── §6.4 list_interventions ──────────────────────────────────
+
+@app.post("/mcp/interventions/list")
+def list_interventions():
+    # Phase 0: InterventionRecord 表未实现，返回空列表
+    return jsonify({"items": [], "total": 0, "_note": "Phase 0: intervention tracking not yet implemented"})
+
+
+# ── §6.5 submit_ai_event ─────────────────────────────────────
+
+@app.post("/mcp/events/submit_ai")
+def submit_ai_event():
+    err = require_auth()
+    if err:
+        return err
+
+    body    = request.get_json(silent=True) or {}
+    payload = body.get("payload", {})
+
+    required = ["agent_name", "action_type", "started_at"]
+    for f in required:
+        if not payload.get(f):
+            return error_resp("INVALID_ARGUMENT", f"payload.{f} is required")
+
+    now = datetime.datetime.now()
+    event_id = f"evt_{now.strftime('%Y%m%d_%H%M%S')}_{now.microsecond:06d}"
+
+    event = {
+        "event_id":          event_id,
+        "event_type":        "ai_action",
+        "occurred_at":       payload.get("started_at"),
+        "source":            "ai",
+        "source_confidence": 0.95,
+        "app_name":          payload.get("app_name"),
+        "exe_name":          None,
+        "window_title":      payload.get("summary"),
+        "activity_state":    "active",
+        "idle_seconds":      0,
+        "context":           payload.get("evidence", {}),
+    }
+
+    try:
+        with Database() as db:
+            db.insert_events([event])
+    except Exception as e:
+        return error_resp("BACKEND_UNAVAILABLE", str(e), retryable=True, status=503)
+
+    return jsonify({
+        "accepted":          True,
+        "event_id":          event_id,
+        "source":            "ai",
+        "source_confidence": 0.95,
+    }), 201
+
+
+# ── §6.6 update_session_labels ───────────────────────────────
+
+@app.post("/mcp/sessions/update_labels")
+def update_session_labels():
+    err = require_auth()
+    if err:
+        return err
+
+    body       = request.get_json(silent=True) or {}
+    session_id = body.get("session_id")
+    changes    = body.get("changes", {})
+    actor      = body.get("actor", "unknown")
+
+    if not session_id:
+        return error_resp("INVALID_ARGUMENT", "session_id is required")
+    if not changes:
+        return error_resp("INVALID_ARGUMENT", "changes is required")
+
+    new_category = changes.get("replace_category")
+    new_label    = changes.get("replace_label")
+    reason       = changes.get("reason", f"由 {actor} 修正")
+
+    if not new_category or not new_label:
+        return error_resp("INVALID_ARGUMENT", "changes.replace_category and replace_label are required")
+
+    now      = datetime.datetime.now()
+    label_id = f"lab_{session_id}_corrected_{now.strftime('%H%M%S')}"
+
+    label = {
+        "label_id":        label_id,
+        "session_id":      session_id,
+        "category_id":     new_category,
+        "label_name":      new_label,
+        "confidence":      1.0,
+        "reason":          reason,
+        "generated_by":    actor,
+        "corrected":       True,
+        "corrected_from":  f"lab_{session_id}",
+        "is_active":       True,
+        "rule_id":         "",
+    }
+
+    try:
+        with Database() as db:
+            # 查询会话是否存在
+            rows = db.query_sessions()
+            if not any(r["session_id"] == session_id for r in rows):
+                return error_resp("SESSION_NOT_FOUND", f"{session_id} not found", status=404)
+            # 把旧标签设为非活动（简化：直接插入新标签，query 时 is_active=1 优先）
+            db.conn.execute(
+                "UPDATE semantic_labels SET is_active=0 WHERE session_id=? AND is_active=1",
+                (session_id,)
+            )
+            db.conn.commit()
+            db.insert_label(label)
+    except Exception as e:
+        return error_resp("BACKEND_UNAVAILABLE", str(e), retryable=True, status=503)
+
+    return jsonify({
+        "updated":           True,
+        "session_id":        session_id,
+        "active_label":      new_label,
+        "active_category":   new_category,
+        "history_preserved": True,
+        "generated_rule_id": None,   # Phase 0: MatchRule 未实现
+    })
+
+
+# ──────────────────────────────────────────────────────────────
+# 启动
+# ──────────────────────────────────────────────────────────────
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="MCP 本地接口服务")
+    parser.add_argument("--port", type=int, default=5000)
+    parser.add_argument("--host", default="127.0.0.1")
+    args = parser.parse_args()
+
+    print("=" * 55)
+    print("  屏幕检测系统 — MCP 本地接口服务")
+    print("=" * 55)
+    print(f"  地址  : http://{args.host}:{args.port}")
+    print(f"  Token : {LOCAL_TOKEN[:16]}...  (完整 token 见 data/.local_token)")
+    print(f"  数据库: {DB_PATH}")
+    print()
+    print("  接口列表：")
+    print("    GET  /health")
+    print("    POST /mcp/sessions/list")
+    print("    POST /mcp/sessions/detail")
+    print("    POST /mcp/stats")
+    print("    POST /mcp/interventions/list")
+    print("    POST /mcp/events/submit_ai      [需 token]")
+    print("    POST /mcp/sessions/update_labels [需 token]")
+    print("=" * 55)
+
+    app.run(host=args.host, port=args.port, debug=False)
