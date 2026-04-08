@@ -17,3 +17,11 @@
   置信:  0.88
   原因:  规则 rule_dev_001 命中（app），apps=['Antigravity', 'wps', 'chrome']
 
+会话: ses_20260408_002
+  时间:  08:55:47 → 14:56:00  (21612秒)
+  应用:  Antigravity, wps, chrome, Weixin, SearchHost, Widgets, msedge, WeChatAppEx, explorer, powershell
+  场景:  focus_work
+  标签:  code_development  [work]
+  置信:  0.88
+  原因:  规则 rule_dev_001 命中（app），apps=['Antigravity', 'wps', 'chrome']
+
