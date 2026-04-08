@@ -1,0 +1,27 @@
+# Python 缓存
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+
+# 数据文件（不提交到仓库）
+data/tracker.db
+data/tracker.db-wal
+data/tracker.db-shm
+data/.local_token
+
+# 日志文件
+logs/*.jsonl
+logs/*.txt
+logs/*.log
+
+# 系统文件
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/settings.json
+.idea/
+*.swp

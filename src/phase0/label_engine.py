@@ -94,6 +94,16 @@ LABEL_RULES = [
         "confidence":  0.70,
     },
 
+    # ── 浏览器（msedge / chrome 等，兜底） ──
+    {
+        "rule_id":    "rule_browser_001",
+        "match_type": "app",
+        "match_values": ["chrome", "msedge", "firefox", "opera", "brave"],
+        "category_id": "unknown",
+        "label_name":  "browser_usage",
+        "confidence":  0.45,
+    },
+
     # ── 娱乐类 ──
     {
         "rule_id":    "rule_video_001",
@@ -126,10 +136,10 @@ LABEL_RULES = [
     {
         "rule_id":    "rule_learn_title_002",
         "match_type": "title_pattern",
-        "pattern":    r"毕业设计|论文|research|study",
+        "pattern":    r"毕业设计|毕业论文|论文|thesis|dissertation|研究生|博士|三维天地|技术调研",
         "category_id": "learning",
         "label_name":  "academic_work",
-        "confidence":  0.80,
+        "confidence":  0.82,
     },
 
     # ── 场景兜底 ──
