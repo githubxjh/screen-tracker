@@ -1,1 +1,10 @@
-﻿{"files.autoSave": "afterDelay", "files.autoSaveDelay": 1000}
+{
+  "files.autoSave": "afterDelay",
+  "files.autoSaveDelay": 1000,
+  "python.defaultInterpreterPath": "D:\\anaconda\\envs\\screen-tracker\\python.exe",
+  "python.terminal.activateEnvironment": true,
+  "python.testing.pytestEnabled": true,
+  "python.testing.pytestPath": "D:\\anaconda\\envs\\screen-tracker\\Scripts\\pytest.exe",
+  "python.testing.pytestArgs": ["tests"],
+  "python.testing.unittestEnabled": false
+}
