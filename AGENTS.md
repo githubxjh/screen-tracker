@@ -98,6 +98,85 @@
 | `self-improving-agent` | `C:\Users\xiepro\.codex\skills\self-improving-agent\SKILL.md` | 捕获错误与修正，持续改进开发质量 |
 | `skill-vetter` | `C:\Users\xiepro\.codex\skills\skill-vetter\SKILL.md` | 安装新 skill 前的安全审查 |
 
+## 开发环境（本项目）
+
+### Python 环境
+
+- **conda 环境名**：`screen-tracker`
+- **Python 路径**：`D:\anaconda\envs\screen-tracker\python.exe`（Python 3.11.15）
+- **pytest 路径**：`D:\anaconda\envs\screen-tracker\Scripts\pytest.exe`（pytest 9.0.3）
+- **pip 路径**：`D:\anaconda\envs\screen-tracker\Scripts\pip.exe`
+- **已安装依赖**：见 `requirements.txt`（pywin32, psutil, flask, pytest, pytest-mock）
+- **项目配置**：`pyproject.toml`（pytest、ruff、mypy 配置统一管理）
+
+### 项目结构
+
+| 目录/文件 | 作用 |
+|-----------|------|
+| `src/phase0/` | Phase 0 原型代码（collector, session_engine, label_engine, pipeline） |
+| `src/storage.py` | SQLite 持久化层 |
+| `src/mcp_server.py` | MCP HTTP 接口 |
+| `src/daemon.py` | 守护进程 |
+| `src/import_to_db.py` | JSONL 导入数据库 |
+| `src/query.py` | 统计查询 |
+| `tests/` | pytest 测试（38 个测例） |
+| `data/` | 数据库和本地 token（已 gitignore） |
+| `logs/` | JSONL 日志文件（已 gitignore） |
+
+## AI 操作范式
+
+> 以下命令是多 AI 协作时的标准操作方式，**所有 AI 必须遵守**，不要自行猜测或使用其他变体。
+
+### 运行测试
+
+```powershell
+# 运行全部测试
+& "D:\anaconda\envs\screen-tracker\python.exe" -m pytest tests/ -v
+
+# 运行单个测试文件
+& "D:\anaconda\envs\screen-tracker\python.exe" -m pytest tests/test_storage.py -v
+
+# 运行特定测试类或方法
+& "D:\anaconda\envs\screen-tracker\python.exe" -m pytest tests/test_session_engine.py::TestSegmentSessions -v
+
+# 查看测试覆盖率（需先安装 pytest-cov）
+& "D:\anaconda\envs\screen-tracker\python.exe" -m pytest tests/ --cov=src --cov-report=term-missing
+```
+
+### 运行项目脚本
+
+```powershell
+# 运行任意 Python 脚本
+& "D:\anaconda\envs\screen-tracker\python.exe" src/<script>.py
+
+# 运行 MCP 服务器
+& "D:\anaconda\envs\screen-tracker\python.exe" src/mcp_server.py
+
+# 运行 Phase 0 验证
+& "D:\anaconda\envs\screen-tracker\python.exe" -X utf8 tests/verify_phase0.py
+```
+
+### 安装依赖
+
+```powershell
+# 安装新依赖
+& "D:\anaconda\envs\screen-tracker\Scripts\pip.exe" install <package>
+
+# 安装 requirements.txt
+& "D:\anaconda\envs\screen-tracker\Scripts\pip.exe" install -r requirements.txt
+
+# 查看已安装包
+& "D:\anaconda\envs\screen-tracker\Scripts\pip.exe" list
+```
+
+### 禁止事项
+
+- ❌ 不要使用 `python`、`python3`（指向错误的 3.6 环境）
+- ❌ 不要使用 `conda activate`（非交互式 shell 不生效）
+- ❌ 不要使用 裸 `pip`（指向 base 环境的 pip）
+- ✅ `npm` 命令现已可用（ExecutionPolicy 已修复）
+- ❌ 不要使用 `gh` 命令（未安装）
+
 ## 开发约定
 
 ### 工作准则

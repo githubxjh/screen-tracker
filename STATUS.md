@@ -10,11 +10,11 @@
   - ✅ 退出条件 #1：可生成看得懂的时间线（3个会话，覆盖6小时16分钟真实数据）
   - ✅ 退出条件 #2：OpenClaw 可消费结构化会话（MCP 接口全部可用）
   - ✅ 退出条件 #3：工具类标签准确率 100%（3/3 手工核验）；浏览器类需补充多类别样本
-- 当前处于 `等待 InterventionRecord 落地提案外部评审` 的阶段节点。
+- 当前处于 `InterventionRecord 已落地，进入 Phase 2 基础设施可用` 的阶段节点。
 
 ## 当前目标
 
-- 完成 `InterventionRecord` 的评审、决策和实现（Phase 2 基础设施）。
+- 验证并消化 `InterventionRecord` 落地后的 Phase 2 基础设施，准备进入提醒逻辑与 UI 消费阶段。
 - 在不引入重大设计风险的前提下，推进 Phase 1 可信时间线和 Phase 2 语义标签并行。
 - 为时间线 UI 做选型决策（候选：本地 HTML 页面调 MCP 接口）。
 
@@ -31,9 +31,13 @@
 - `已实现（2026-04-09）` 最小测试基线：`tests/test_session_engine.py`（19个）+ `tests/test_label_engine.py`（13个），32 个全部通过
 - `已实现（2026-04-09）` Phase 0 退出条件验证脚本：`tests/verify_phase0.py`
 - `已实现（2026-04-09）` VS Code 解释器配置指向 `screen-tracker` conda 环境（Python 3.11.15）
-- `评审中（2026-04-09）` InterventionRecord 落地提案：`需求文档/变更评审/2026-04-09_intervention_record_implementation/`
+- `已实现（2026-04-11）` InterventionRecord 持久化、查询与标签修正原子写入：
+  - `src/storage.py`：新增 `interventions` 表、FK 显式开启、`insert_intervention()`、`query_interventions()`、`apply_label_correction()`
+  - `src/mcp_server.py`：`update_session_labels` 改为原子写入；`list_interventions` 返回真实数据；`get_session_detail` 返回 interventions；服务启动时初始化 schema
+  - `tests/test_storage.py`（4 个）+ `tests/test_mcp_api.py`（2 个）已新增
+- `已完成（2026-04-11）` InterventionRecord 评审与决策包：`需求文档/变更评审/2026-04-09_intervention_record_implementation/`
 
-## 最近验证（2026-04-09）
+## 最近验证（2026-04-11）
 
 - `真实数据验证` Phase 0 退出条件全部通过（见 `tests/verify_phase0.py`）：
   - 事件文件：11,292 条原始事件，噪音过滤率 0.3%，有效 11,262 条
@@ -42,13 +46,18 @@
   - 标签：工具类准确率 100%（3/3），浏览器类需更多样本
 - `真实数据发现` 微信进程名为 `Weixin`，标签规则关键字 `"weixin"` 正确匹配
 - `真实数据发现` 长时间（6小时）无间断工作不会被错误切分，90s/180s 阈值在该场景下行为正确
-- `pytest 验证` 32 个单元测例全部通过（`tests/test_session_engine.py` + `tests/test_label_engine.py`）
-- `待验证` `InterventionRecord` 完整落地（提案评审中）
+- `pytest 验证` `screen-tracker` 环境下 38 个单元测例全部通过：
+  - `tests/test_session_engine.py`（20 个）
+  - `tests/test_label_engine.py`（12 个）
+  - `tests/test_storage.py`（4 个）
+  - `tests/test_mcp_api.py`（2 个）
+- `功能验证` `update_session_labels` 已可原子写入新标签和 `InterventionRecord`，失败场景可回滚
+- `功能验证` `list_interventions` / `get_session_detail` 已返回真实 intervention 数据
+- `脚本验证` `tests/verify_phase0.py` 在 `screen-tracker` 环境下运行通过；当前样本库 intervention 数为 0，原因是尚无真实修正/提醒写入
 - `待验证` 浏览器内学习 vs 娱乐标签准确率（需补充多类别样本数据）
 
 ## 风险与阻塞
 
-- `评审中` `InterventionRecord` 落地：提案已写，等待 2 份外部评审后写 `99_决策.md` 再实现
 - `待校准` 会话切分阈值（90s/180s）：Phase 0 单日数据只有工作场景，需更多日常使用数据才能真正校准
 - `待验证` 浏览器内学习 vs 娱乐标签准确率（规格书预期 40-60%，当前无该类样本）
 - `待验证` OpenClaw 能否稳定采用 `write-on-action` 模式写入事件
@@ -60,10 +69,10 @@
 
 ## 下一步
 
-1. **【等待】** 用户将 `00_提案.md` 发给两个外部 AI，收集评审意见填入评审包
-2. **【当有 2 份评审后】** 写 `99_决策.md`，解决提案的 6 个挑战问题，形成可执行结论
-3. **【实现】** 按决策结论实现 `InterventionRecord`（建表 → 写入路径 → MCP 接口 → 测例）
-4. **【并行讨论】** 时间线 UI 选型（本地 HTML 最轻，可快速验收 V1a）
+1. **【验证真实使用】** 在实际修正标签和后续提醒落地后，观察 `interventions` 表的数据形态是否符合预期
+2. **【并行讨论】** 时间线 UI 选型（本地 HTML 最轻，可快速验收 V1a）
+3. **【后续实现】** 提醒触发逻辑（`drift_reminder` / `continue_tracking` / `project_assign_prompt`）
+4. **【后续实现】** 评估 `get_session_detail` 的按 ID 直查与索引优化，避免全量扫描
 
 ## 新 AI 首读顺序
 

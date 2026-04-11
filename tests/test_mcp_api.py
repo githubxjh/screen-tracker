@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+MCP 接口 InterventionRecord 集成测试
+覆盖：
+1. update_session_labels 会同步写 intervention
+2. list_interventions 返回真实数据
+3. get_session_detail 返回单会话 interventions
+"""
+
+import shutil
+import sys
+import uuid
+from pathlib import Path
+
+import pytest
+from flask import Flask
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
+
+# 兼容旧版 Flask（当前测试环境无 app.get / app.post 快捷装饰器）
+if not hasattr(Flask, "get"):
+    Flask.get = lambda self, rule, **options: self.route(rule, methods=["GET"], **options)
+if not hasattr(Flask, "post"):
+    Flask.post = lambda self, rule, **options: self.route(rule, methods=["POST"], **options)
+
+import mcp_server
+from storage import Database
+
+
+def make_session(session_id: str = "ses_20260411_010") -> dict:
+    return {
+        "session_id": session_id,
+        "schema_version": 1,
+        "started_at": "2026-04-11T09:00:00+08:00",
+        "ended_at": "2026-04-11T09:45:00+08:00",
+        "duration_sec": 2700,
+        "primary_source": "human",
+        "source_confidence": 0.95,
+        "apps": ["Chrome"],
+        "raw_event_ids": ["evt_010"],
+        "candidate_scene": "browser",
+        "status": "closed",
+        "event_count": 1,
+    }
+
+
+def make_label(session_id: str) -> dict:
+    return {
+        "label_id": f"lab_{session_id}",
+        "session_id": session_id,
+        "category_id": "entertainment",
+        "label_name": "media_consumption",
+        "confidence": 0.45,
+        "reason": "浏览器兜底规则",
+        "generated_by": "rule_engine",
+        "corrected": False,
+        "corrected_from": None,
+        "is_active": True,
+        "rule_id": "",
+    }
+
+
+@pytest.fixture
+def workspace_tmpdir():
+    base_dir = Path(__file__).parent / "_tmp_pytest"
+    temp_dir = base_dir / uuid.uuid4().hex
+    temp_dir.mkdir(parents=True, exist_ok=False)
+    try:
+        yield temp_dir
+    finally:
+        shutil.rmtree(str(temp_dir), ignore_errors=True)
+
+
+@pytest.fixture
+def client(workspace_tmpdir, monkeypatch):
+    db_path = workspace_tmpdir / "tracker.db"
+
+    def database_factory():
+        return Database(db_path)
+
+    monkeypatch.setattr(mcp_server, "Database", database_factory)
+
+    with Database(db_path) as db:
+        db.init()
+        session = make_session()
+        db.insert_session(session)
+        db.insert_label(make_label(session["session_id"]))
+
+    with mcp_server.app.test_client() as test_client:
+        yield test_client
+
+
+def auth_headers() -> dict:
+    return {"Authorization": f"Bearer {mcp_server.LOCAL_TOKEN}"}
+
+
+class TestUpdateSessionLabelsApi:
+    def test_update_session_labels_creates_intervention(self, client):
+        response = client.post(
+            "/mcp/sessions/update_labels",
+            json={
+                "session_id": "ses_20260411_010",
+                "changes": {
+                    "replace_category": "learning",
+                    "replace_label": "course_learning",
+                    "reason": "这是课程回放",
+                },
+                "actor": "user",
+            },
+            headers=auth_headers(),
+        )
+
+        assert response.status_code == 200
+        payload = response.get_json()
+        assert payload["updated"] is True
+        assert payload["active_label"] == "course_learning"
+
+        interventions_response = client.post(
+            "/mcp/interventions/list",
+            json={
+                "time_range": {
+                    "start": "2026-04-11T00:00:00+08:00",
+                    "end": "2026-04-11T23:59:59+08:00",
+                },
+                "filters": {
+                    "types": ["label_correction"],
+                    "session_id": "ses_20260411_010",
+                },
+            },
+        )
+        interventions_payload = interventions_response.get_json()
+
+        assert interventions_response.status_code == 200
+        assert interventions_payload["total"] == 1
+        assert interventions_payload["items"][0]["actor"] == "user"
+        assert interventions_payload["items"][0]["response"] is None
+        assert interventions_payload["items"][0]["response_payload"]["replaced_label_id"] == "lab_ses_20260411_010"
+
+    def test_get_session_detail_returns_interventions(self, client):
+        client.post(
+            "/mcp/sessions/update_labels",
+            json={
+                "session_id": "ses_20260411_010",
+                "changes": {
+                    "replace_category": "learning",
+                    "replace_label": "course_learning",
+                    "reason": "这是课程回放",
+                },
+                "actor": "user",
+            },
+            headers=auth_headers(),
+        )
+
+        response = client.post(
+            "/mcp/sessions/detail",
+            json={"session_id": "ses_20260411_010"},
+        )
+
+        assert response.status_code == 200
+        payload = response.get_json()
+        assert len(payload["interventions"]) == 1
+        assert payload["interventions"][0]["intervention_type"] == "label_correction"

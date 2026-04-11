@@ -200,8 +200,13 @@ def check_mcp_availability():
         for row in stats:
             print(f"    {row['category']:<20} {hms(row['total_sec'] or 0):>8}  ({row['session_count']} 个会话)")
 
+        with Database() as db:
+            interventions = db.query_interventions(limit=10)
+
         print(f"\n  ✅ OpenClaw 可通过 MCP 接口做结构化查询")
-        print(f"  ⚠️  注意：list_interventions 当前返回空（InterventionRecord 未建表）")
+        print(f"  list_interventions : ✅ 接口可查，当前数据库中有 {len(interventions)} 条记录")
+        if not interventions:
+            print(f"  ℹ️  当前样本库尚无 intervention 数据，这表示还未发生修正/提醒，不表示接口未实现")
 
     except Exception as e:
         print(f"  ❌ 数据库访问失败: {e}")

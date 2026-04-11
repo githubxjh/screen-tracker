@@ -1,0 +1,37 @@
+[project]
+name = "screen-tracker"
+version = "0.1.0"
+description = "Windows-first 本地行为会话记录层"
+requires-python = ">=3.11"
+dependencies = [
+    "pywin32>=311",
+    "pywin32-ctypes>=0.2.3",
+    "psutil>=7.2.2",
+    "flask>=3.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=9.0",
+    "pytest-mock>=3.15",
+    "pytest-cov>=6.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = "-v --tb=short"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+
+[tool.mypy]
+python_version = "3.11"
+warn_return_any = true
+warn_unused_configs = true

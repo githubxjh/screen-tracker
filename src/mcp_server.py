@@ -9,7 +9,7 @@ mcp_server.py — 本地 MCP/HTTP 接口服务
   POST /mcp/sessions/list             §6.1 list_sessions
   POST /mcp/sessions/detail           §6.2 get_session_detail
   POST /mcp/stats                     §6.3 get_stats
-  POST /mcp/interventions/list        §6.4 list_interventions（Phase 0 返回空）
+  POST /mcp/interventions/list        §6.4 list_interventions
   POST /mcp/events/submit_ai          §6.5 submit_ai_event
   POST /mcp/sessions/update_labels    §6.6 update_session_labels
 
@@ -58,6 +58,10 @@ LOCAL_TOKEN = get_or_create_token()
 
 app = Flask(__name__)
 app.config["JSON_AS_ASCII"] = False
+if not hasattr(app, "get"):
+    app.get = lambda rule, **options: app.route(rule, methods=["GET"], **options)
+if not hasattr(app, "post"):
+    app.post = lambda rule, **options: app.route(rule, methods=["POST"], **options)
 
 
 def error_resp(code: str, message: str, retryable: bool = False, status: int = 400):
@@ -77,6 +81,27 @@ def require_auth():
     ):
         return error_resp("UNAUTHORIZED_CALLER", "Invalid token", status=401)
     return None
+
+
+def initialize_storage():
+    """服务启动时确保 schema 已落地"""
+    with Database() as db:
+        db.init()
+
+
+def generate_label_correction_id(session_id: str, now: datetime.datetime) -> str:
+    return "lab_{}_corrected_{}_{}".format(
+        session_id,
+        now.strftime("%H%M%S"),
+        "{:06d}".format(now.microsecond),
+    )
+
+
+def generate_intervention_id(now: datetime.datetime) -> str:
+    return "int_{}_{}".format(
+        now.strftime("%Y%m%d_%H%M%S"),
+        secrets.token_hex(4),
+    )
 
 
 # ── §0 健康检查 ──────────────────────────────────────────────
@@ -150,6 +175,7 @@ def get_session_detail():
         with Database() as db:
             rows = db.query_sessions()           # 简化：全量后过滤
             matched = [r for r in rows if r["session_id"] == session_id]
+            interventions = db.query_interventions(session_id=session_id)
     except Exception as e:
         return error_resp("BACKEND_UNAVAILABLE", str(e), retryable=True, status=503)
 
@@ -173,11 +199,11 @@ def get_session_detail():
                 "category_id":  s.get("category_id"),
                 "label_name":   s.get("label_name"),
                 "confidence":   s.get("confidence"),
-                "generated_by": "rule_engine",
-                "is_active":    True,
+                "generated_by": s.get("generated_by"),
+                "is_active":    bool(s.get("is_active", True)),
             }
         ] if s.get("label_name") else [],
-        "interventions": [],   # Phase 0: 暂无
+        "interventions": interventions,
     })
 
 
@@ -214,8 +240,28 @@ def get_stats():
 
 @app.post("/mcp/interventions/list")
 def list_interventions():
-    # Phase 0: InterventionRecord 表未实现，返回空列表
-    return jsonify({"items": [], "total": 0, "_note": "Phase 0: intervention tracking not yet implemented"})
+    body = request.get_json(silent=True) or {}
+    tr   = body.get("time_range", {})
+    filt = body.get("filters", {})
+
+    start = tr.get("start")
+    end   = tr.get("end")
+    if start and end and start > end:
+        return error_resp("INVALID_TIME_RANGE", "start must be before end")
+
+    try:
+        with Database() as db:
+            rows = db.query_interventions(
+                start=start,
+                end=end,
+                types=filt.get("types"),
+                session_id=filt.get("session_id"),
+                limit=filt.get("limit", 100),
+            )
+    except Exception as e:
+        return error_resp("BACKEND_UNAVAILABLE", str(e), retryable=True, status=503)
+
+    return jsonify({"items": rows, "total": len(rows)})
 
 
 # ── §6.5 submit_ai_event ─────────────────────────────────────
@@ -291,7 +337,8 @@ def update_session_labels():
         return error_resp("INVALID_ARGUMENT", "changes.replace_category and replace_label are required")
 
     now      = datetime.datetime.now()
-    label_id = f"lab_{session_id}_corrected_{now.strftime('%H%M%S')}"
+    label_id = generate_label_correction_id(session_id, now)
+    intervention_id = generate_intervention_id(now)
 
     label = {
         "label_id":        label_id,
@@ -302,24 +349,36 @@ def update_session_labels():
         "reason":          reason,
         "generated_by":    actor,
         "corrected":       True,
-        "corrected_from":  f"lab_{session_id}",
+        "corrected_from":  None,
         "is_active":       True,
         "rule_id":         "",
+    }
+    intervention = {
+        "intervention_id":   intervention_id,
+        "session_id":        session_id,
+        "intervention_type": "label_correction",
+        "trigger_reason":    reason,
+        "triggered_at":      now.isoformat(),
+        "actor":             actor,
+        "related_label_id":  label_id,
+        "generated_rule_id": None,
+        "response":          None,
+        "response_payload": {
+            "replace_category": new_category,
+            "replace_label": new_label,
+        },
     }
 
     try:
         with Database() as db:
-            # 查询会话是否存在
-            rows = db.query_sessions()
-            if not any(r["session_id"] == session_id for r in rows):
-                return error_resp("SESSION_NOT_FOUND", f"{session_id} not found", status=404)
-            # 把旧标签设为非活动（简化：直接插入新标签，query 时 is_active=1 优先）
-            db.conn.execute(
-                "UPDATE semantic_labels SET is_active=0 WHERE session_id=? AND is_active=1",
-                (session_id,)
+            db.apply_label_correction(
+                session_id=session_id,
+                new_label=label,
+                intervention=intervention,
+                actor=actor,
             )
-            db.conn.commit()
-            db.insert_label(label)
+    except LookupError:
+        return error_resp("SESSION_NOT_FOUND", f"{session_id} not found", status=404)
     except Exception as e:
         return error_resp("BACKEND_UNAVAILABLE", str(e), retryable=True, status=503)
 
@@ -342,6 +401,7 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=5000)
     parser.add_argument("--host", default="127.0.0.1")
     args = parser.parse_args()
+    initialize_storage()
 
     print("=" * 55)
     print("  屏幕检测系统 — MCP 本地接口服务")
