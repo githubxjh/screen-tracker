@@ -6,6 +6,7 @@ import {
   formatDaySubtitle,
   formatDuration,
   formatTimeRange,
+  getAppDisplayMeta,
   getCategoryMeta,
   getDayRange,
   getDisplayLabel,
@@ -156,7 +157,10 @@ function applyFilters() {
     if (state.searchQuery) {
       const q = state.searchQuery;
       const labelMatch = getDisplayLabel(session).toLowerCase().includes(q);
-      const appMatch = (session.apps || []).some(a => a.toLowerCase().includes(q));
+      const appMatch = (session.apps || []).some((appName) => {
+        const displayMeta = getAppDisplayMeta(appName);
+        return String(appName || "").toLowerCase().includes(q) || displayMeta.label.toLowerCase().includes(q);
+      });
       return labelMatch || appMatch;
     }
     return true;
@@ -338,6 +342,41 @@ function renderStats() {
   }
 }
 
+function createAppChip(appName) {
+  const meta = getAppDisplayMeta(appName);
+  const chip = document.createElement("span");
+  chip.className = "app-chip";
+  chip.title = String(appName || meta.label || "未知应用");
+
+  const mark = document.createElement("span");
+  mark.className = "app-chip-mark";
+  mark.textContent = meta.badge;
+
+  const label = document.createElement("span");
+  label.className = "app-chip-label";
+  label.textContent = meta.label;
+
+  chip.append(mark, label);
+  return chip;
+}
+
+function renderAppList(container, apps = [], { compact = false } = {}) {
+  container.innerHTML = "";
+  container.className = compact ? "app-chip-list is-compact" : "app-chip-list";
+
+  if (!apps.length) {
+    const empty = document.createElement("span");
+    empty.className = "app-chip is-empty";
+    empty.textContent = "未知应用";
+    container.append(empty);
+    return;
+  }
+
+  for (const appName of apps) {
+    container.append(createAppChip(appName));
+  }
+}
+
 function renderSessionList(sessionsToRender = state.sessions) {
   dom.sessionList.innerHTML = "";
 
@@ -371,9 +410,8 @@ function renderSessionList(sessionsToRender = state.sessions) {
 
     header.append(title, badge);
 
-    const apps = document.createElement("p");
-    apps.className = "session-item-meta";
-    apps.textContent = (session.apps || []).join(" / ") || "未知应用";
+    const apps = document.createElement("div");
+    renderAppList(apps, session.apps || [], { compact: true });
 
     const footer = document.createElement("div");
     footer.className = "session-item-footer";
@@ -433,8 +471,11 @@ function renderDetail() {
   dom.detailCategoryBadge.style.background = meta.soft;
   dom.detailCategoryBadge.style.color = meta.accent;
   dom.detailDuration.textContent = formatDuration(detail.session.duration_sec);
-  dom.detailLabel.textContent = activeLabel?.label_name || "未分类";
-  dom.detailApps.textContent = (detail.session.apps || []).join(" / ") || "未知应用";
+  dom.detailLabel.textContent = getDisplayLabel({
+    label_name: activeLabel?.label_name,
+    category_id: activeLabel?.category_id,
+  });
+  renderAppList(dom.detailApps, detail.session.apps || []);
   dom.detailWindowTitle.textContent = detail.session.window_title || "暂无窗口标题";
   dom.detailRange.textContent = formatTimeRange(detail.session.started_at, detail.session.ended_at);
   dom.detailScene.textContent = detail.session.candidate_scene || "unknown";

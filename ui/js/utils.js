@@ -54,6 +54,37 @@ export const CATEGORY_OPTIONS = [
   CATEGORY_META.unknown,
 ];
 
+export const APP_DISPLAY_META = {
+  weixin: {
+    label: "微信",
+    badge: "微",
+  },
+  code: {
+    label: "VS Code",
+    badge: "VS",
+  },
+  powershell: {
+    label: "PowerShell",
+    badge: "PS",
+  },
+  windowsterminal: {
+    label: "Windows Terminal",
+    badge: "WT",
+  },
+  chrome: {
+    label: "Chrome",
+    badge: "CH",
+  },
+  msedge: {
+    label: "Microsoft Edge",
+    badge: "ME",
+  },
+  firefox: {
+    label: "Firefox",
+    badge: "FF",
+  },
+};
+
 const WEEKDAYS = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
 
 function pad(value) {
@@ -146,9 +177,99 @@ export function getCategoryMeta(categoryId) {
   return CATEGORY_META[categoryId] || CATEGORY_META.unknown;
 }
 
+function normalizeAppKey(rawName) {
+  return String(rawName || "")
+    .trim()
+    .replace(/^.*[\\/]/, "")
+    .replace(/\.exe$/i, "")
+    .replace(/\s+/g, "")
+    .toLowerCase();
+}
+
+function splitWords(value) {
+  return value
+    .replace(/^.*[\\/]/, "")
+    .replace(/\.exe$/i, "")
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .split(" ")
+    .filter(Boolean);
+}
+
+function toTitleCase(words = []) {
+  return words
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(" ");
+}
+
+function toBadge(label) {
+  const trimmed = String(label || "").trim();
+  if (!trimmed) {
+    return "?";
+  }
+
+  // Chinese labels look better with a single prominent character.
+  if (/[\u3400-\u9fff]/.test(trimmed)) {
+    return trimmed.charAt(0);
+  }
+
+  const words = trimmed.split(/\s+/).filter(Boolean);
+  if (words.length >= 2) {
+    return `${words[0].charAt(0)}${words[1].charAt(0)}`.toUpperCase();
+  }
+
+  const alnum = trimmed.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  return (alnum.slice(0, 2) || trimmed.charAt(0).toUpperCase());
+}
+
+function humanizeAppName(rawName) {
+  const words = splitWords(rawName);
+  if (!words.length) {
+    return "未知应用";
+  }
+  return toTitleCase(words);
+}
+
+export function getAppDisplayMeta(rawName) {
+  const key = normalizeAppKey(rawName);
+  const preset = APP_DISPLAY_META[key];
+
+  if (preset) {
+    return {
+      rawName,
+      key,
+      label: preset.label,
+      badge: preset.badge,
+    };
+  }
+
+  const label = humanizeAppName(rawName);
+  return {
+    rawName,
+    key,
+    label,
+    badge: toBadge(label),
+  };
+}
+
+export function normalizeDisplayLabel(labelName, categoryId) {
+  const normalized = String(labelName || "").trim();
+  if (!normalized) {
+    return getCategoryMeta(categoryId).label;
+  }
+
+  if (CATEGORY_META[normalized]) {
+    return CATEGORY_META[normalized].label;
+  }
+
+  return normalized;
+}
+
 export function getDisplayLabel(entity) {
   if (!entity) {
     return CATEGORY_META.unknown.label;
   }
-  return entity.label || entity.label_name || getCategoryMeta(entity.category || entity.category_id).label;
+  return normalizeDisplayLabel(entity.label || entity.label_name, entity.category || entity.category_id);
 }

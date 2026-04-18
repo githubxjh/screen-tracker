@@ -25,3 +25,6 @@ Thumbs.db
 .vscode/settings.json
 .idea/
 *.swp
+
+# Local git worktrees
+.worktrees/
