@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ScreenTracker</title>
+    <link rel="stylesheet" href="./css/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <span class="brand-mark">🕐</span>
+          <div>
+            <p class="brand-label">ScreenTracker</p>
+            <p class="brand-subtitle">本地行为时间线</p>
+          </div>
+        </div>
+
+        <nav class="nav">
+          <button class="nav-item is-active" type="button">📊 今日</button>
+          <button class="nav-item" type="button" disabled>📈 统计</button>
+          <button class="nav-item" type="button" disabled>⚙️ 设置</button>
+        </nav>
+
+        <div class="sidebar-note">
+          <p>V1 重点：</p>
+          <ul>
+            <li>今日时间线</li>
+            <li>分类时长统计</li>
+            <li>会话详情</li>
+            <li>标签修正</li>
+          </ul>
+        </div>
+      </aside>
+
+      <main class="content">
+        <header class="topbar panel">
+          <div>
+            <p class="eyebrow">行为会话时间线</p>
+            <h1 id="pageTitle">今日</h1>
+            <p id="pageSubtitle" class="muted">正在加载…</p>
+          </div>
+
+          <div class="toolbar">
+            <button id="prevDayButton" class="button button-secondary" type="button">◀ 前一天</button>
+            <button id="todayButton" class="button button-secondary" type="button">今天</button>
+            <button id="nextDayButton" class="button button-secondary" type="button">后一天 ▶</button>
+            <button id="refreshButton" class="button" type="button">刷新</button>
+          </div>
+        </header>
+
+        <div id="modeNotice" class="notice hidden"></div>
+        <div id="feedbackBanner" class="notice hidden"></div>
+
+        <section class="hero panel">
+          <div>
+            <p class="eyebrow">今日总览</p>
+            <h2 class="hero-title">
+              今天你使用了
+              <span id="totalDuration">0分</span>
+            </h2>
+            <p id="sessionCount" class="muted">0 个会话</p>
+          </div>
+
+          <div class="hero-status">
+            <span id="healthStatus" class="status-pill is-offline">后端未连接</span>
+            <p class="muted">点击时间线色块可加载详情</p>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="section-head">
+            <div>
+              <p class="eyebrow">时间线</p>
+              <h2>今日活动分布</h2>
+            </div>
+            <p class="muted">按当天 24 小时时间轴映射</p>
+          </div>
+          <div id="timelineRoot" class="timeline-root"></div>
+        </section>
+
+        <section class="panel">
+          <div class="section-head">
+            <div>
+              <p class="eyebrow">分类统计</p>
+              <h2>各类别时长</h2>
+            </div>
+            <p class="muted">基于当前活动标签聚合</p>
+          </div>
+          <div id="statsGrid" class="stats-grid"></div>
+        </section>
+
+        <div class="content-grid">
+          <section class="panel">
+            <div class="section-head">
+              <div>
+                <p class="eyebrow">会话列表</p>
+                <h2>按时间排序</h2>
+              </div>
+            </div>
+            <div id="sessionList" class="session-list"></div>
+          </section>
+
+          <section class="panel">
+            <div class="section-head">
+              <div>
+                <p class="eyebrow">会话详情</p>
+                <h2>点击时间线段查看</h2>
+              </div>
+              <button id="openCorrectionButton" class="button button-secondary" type="button" disabled>
+                修正标签
+              </button>
+            </div>
+
+            <div id="detailEmpty" class="detail-empty">
+              选择一个会话后，这里会展示应用、窗口标题、时长和修正历史。
+            </div>
+
+            <article id="detailCard" class="detail-card hidden">
+              <div class="detail-summary">
+                <span id="detailCategoryBadge" class="category-badge">未分类</span>
+                <span id="detailDuration" class="muted">0分</span>
+              </div>
+
+              <h3 id="detailLabel" class="detail-title">未选择会话</h3>
+
+              <dl class="detail-grid">
+                <div>
+                  <dt>应用</dt>
+                  <dd id="detailApps">-</dd>
+                </div>
+                <div>
+                  <dt>窗口标题</dt>
+                  <dd id="detailWindowTitle">-</dd>
+                </div>
+                <div>
+                  <dt>时段</dt>
+                  <dd id="detailRange">-</dd>
+                </div>
+                <div>
+                  <dt>候选场景</dt>
+                  <dd id="detailScene">-</dd>
+                </div>
+                <div>
+                  <dt>来源</dt>
+                  <dd id="detailSource">-</dd>
+                </div>
+                <div>
+                  <dt>原始事件数</dt>
+                  <dd id="detailRawCount">0</dd>
+                </div>
+              </dl>
+
+              <div class="detail-section">
+                <p class="eyebrow">修正历史</p>
+                <div id="detailInterventions" class="intervention-list"></div>
+              </div>
+            </article>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <div id="correctionModal" class="modal hidden" aria-hidden="true">
+      <div class="modal-card">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">标签修正</p>
+            <h2>更新当前会话类别</h2>
+          </div>
+          <button id="closeCorrectionButton" class="button button-secondary" type="button">关闭</button>
+        </div>
+
+        <form id="correctionForm" class="form-grid">
+          <label class="field">
+            <span>类别</span>
+            <select id="categorySelect" required></select>
+          </label>
+
+          <label class="field">
+            <span>标签名</span>
+            <input id="labelInput" type="text" maxlength="40" required />
+          </label>
+
+          <label class="field field-full">
+            <span>修正原因</span>
+            <textarea id="reasonInput" rows="3" placeholder="例如：这是课程回放，不是娱乐内容"></textarea>
+          </label>
+
+          <p class="form-note">
+            首次提交会要求输入 `data/.local_token` 中的本地 Token，随后保存在浏览器本地。
+          </p>
+
+          <div class="form-actions">
+            <button id="clearTokenButton" class="button button-secondary" type="button">清除已保存 Token</button>
+            <button class="button" type="submit">确认修正</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>

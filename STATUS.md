@@ -10,13 +10,13 @@
   - ✅ 退出条件 #1：可生成看得懂的时间线（3个会话，覆盖6小时16分钟真实数据）
   - ✅ 退出条件 #2：OpenClaw 可消费结构化会话（MCP 接口全部可用）
   - ✅ 退出条件 #3：工具类标签准确率 100%（3/3 手工核验）；浏览器类需补充多类别样本
-- 当前处于 `InterventionRecord 已落地，进入 Phase 2 基础设施可用` 的阶段节点。
+- 当前处于 `InterventionRecord + V1 时间线 UI 骨架已落地，可进入真实交互验证` 的阶段节点。
 
 ## 当前目标
 
-- 验证并消化 `InterventionRecord` 落地后的 Phase 2 基础设施，准备进入提醒逻辑与 UI 消费阶段。
+- 验证并消化 `InterventionRecord` 与 V1 UI 骨架落地后的 Phase 2 基础设施，准备进入真实交互验证与提醒逻辑阶段。
 - 在不引入重大设计风险的前提下，推进 Phase 1 可信时间线和 Phase 2 语义标签并行。
-- 为时间线 UI 做选型决策（候选：本地 HTML 页面调 MCP 接口）。
+- 在真实数据上验证时间线 UI、标签修正和统计消费链路是否顺滑。
 
 ## 已实现
 
@@ -36,6 +36,10 @@
   - `src/mcp_server.py`：`update_session_labels` 改为原子写入；`list_interventions` 返回真实数据；`get_session_detail` 返回 interventions；服务启动时初始化 schema
   - `tests/test_storage.py`（4 个）+ `tests/test_mcp_api.py`（2 个）已新增
 - `已完成（2026-04-11）` InterventionRecord 评审与决策包：`需求文档/变更评审/2026-04-09_intervention_record_implementation/`
+- `已实现（2026-04-11）` 时间线 UI 步骤 1-3：
+  - `ui/`：新增 `index.html`、`js/api.js`、`js/app.js`、`js/timeline.js`、`js/utils.js`、`css/styles.css`
+  - `src/mcp_server.py`：Flask 托管 `ui/` 目录；`get_session_detail` 改为按 `session_id` 直查，并返回 `window_title` / `raw_event_ids`
+  - `tests/test_mcp_api.py`：新增 UI 托管与 richer detail 用例；`tests/ui/run-tests.js` 覆盖前端 API 与时间线纯逻辑
 
 ## 最近验证（2026-04-11）
 
@@ -46,13 +50,15 @@
   - 标签：工具类准确率 100%（3/3），浏览器类需更多样本
 - `真实数据发现` 微信进程名为 `Weixin`，标签规则关键字 `"weixin"` 正确匹配
 - `真实数据发现` 长时间（6小时）无间断工作不会被错误切分，90s/180s 阈值在该场景下行为正确
-- `pytest 验证` `screen-tracker` 环境下 38 个单元测例全部通过：
+- `pytest 验证` `screen-tracker` 环境下 40 个单元测例全部通过：
   - `tests/test_session_engine.py`（20 个）
   - `tests/test_label_engine.py`（12 个）
   - `tests/test_storage.py`（4 个）
-  - `tests/test_mcp_api.py`（2 个）
+  - `tests/test_mcp_api.py`（4 个）
 - `功能验证` `update_session_labels` 已可原子写入新标签和 `InterventionRecord`，失败场景可回滚
-- `功能验证` `list_interventions` / `get_session_detail` 已返回真实 intervention 数据
+- `功能验证` `list_interventions` / `get_session_detail` 已返回真实 intervention 数据，且详情可带出 `window_title` / `raw_event_ids`
+- `前端脚本验证` `node --experimental-default-type=module tests/ui/run-tests.js` 通过，覆盖 API 封装与时间线纯逻辑
+- `UI 托管验证` `GET /ui/index.html` 可由 Flask 正常返回
 - `脚本验证` `tests/verify_phase0.py` 在 `screen-tracker` 环境下运行通过；当前样本库 intervention 数为 0，原因是尚无真实修正/提醒写入
 - `待验证` 浏览器内学习 vs 娱乐标签准确率（需补充多类别样本数据）
 
@@ -61,18 +67,18 @@
 - `待校准` 会话切分阈值（90s/180s）：Phase 0 单日数据只有工作场景，需更多日常使用数据才能真正校准
 - `待验证` 浏览器内学习 vs 娱乐标签准确率（规格书预期 40-60%，当前无该类样本）
 - `待验证` OpenClaw 能否稳定采用 `write-on-action` 模式写入事件
-- `性能隐患` `get_session_detail` 目前全量扫描后过滤，数据量大时有性能问题
-- `未开始` 时间线 UI（候选：本地 HTML 调 MCP；非 WinUI 3 优先）
+- `待验证` 时间线 UI 在真实日常样本上的信息密度与修正路径是否足够顺手
+- `待打磨` UI 视觉层目前是功能可用版，仍需按 `ui_spec.md` 第 4 步继续细化样式
 - `未开始` `MatchRule` 正式生成与存储（Phase 3）
 - `未开始` `split_session`、`merge_sessions`、`rebuild_session` 内部维护工具
 - `未开始` 提醒触发逻辑（`drift_reminder` 等）
 
 ## 下一步
 
-1. **【验证真实使用】** 在实际修正标签和后续提醒落地后，观察 `interventions` 表的数据形态是否符合预期
-2. **【并行讨论】** 时间线 UI 选型（本地 HTML 最轻，可快速验收 V1a）
+1. **【真实验证】** 通过 `/ui/index.html` 实际做一次标签修正，确认 `interventions` 表与 UI 刷新链路都符合预期
+2. **【视觉打磨】** 按 `需求文档/ui_spec.md` 第 4 步继续优化 `ui/css/styles.css`
 3. **【后续实现】** 提醒触发逻辑（`drift_reminder` / `continue_tracking` / `project_assign_prompt`）
-4. **【后续实现】** 评估 `get_session_detail` 的按 ID 直查与索引优化，避免全量扫描
+4. **【后续实现】** `MatchRule` 正式生成与存储（Phase 3）
 
 ## 新 AI 首读顺序
 

@@ -40,6 +40,7 @@ from storage import Database, DB_PATH
 # ──────────────────────────────────────────────────────────────
 
 TOKEN_FILE = Path(__file__).resolve().parent.parent / "data" / ".local_token"
+UI_DIR = Path(__file__).resolve().parent.parent / "ui"
 
 def get_or_create_token() -> str:
     """首次启动生成随机 token，持久化到 data/.local_token"""
@@ -56,7 +57,7 @@ LOCAL_TOKEN = get_or_create_token()
 # Flask 应用
 # ──────────────────────────────────────────────────────────────
 
-app = Flask(__name__)
+app = Flask(__name__, static_folder=str(UI_DIR), static_url_path="/ui")
 app.config["JSON_AS_ASCII"] = False
 if not hasattr(app, "get"):
     app.get = lambda rule, **options: app.route(rule, methods=["GET"], **options)
@@ -173,17 +174,57 @@ def get_session_detail():
 
     try:
         with Database() as db:
-            rows = db.query_sessions()           # 简化：全量后过滤
-            matched = [r for r in rows if r["session_id"] == session_id]
+            session_row = db.conn.execute(
+                """
+                SELECT *
+                FROM behavior_sessions
+                WHERE session_id = ?
+                LIMIT 1
+                """,
+                (session_id,),
+            ).fetchone()
+            label_rows = db.conn.execute(
+                """
+                SELECT
+                    category_id,
+                    label_name,
+                    confidence,
+                    generated_by,
+                    is_active
+                FROM semantic_labels
+                WHERE session_id = ?
+                ORDER BY is_active DESC, created_at DESC, label_id DESC
+                """,
+                (session_id,),
+            ).fetchall()
             interventions = db.query_interventions(session_id=session_id)
+            raw_event_ids = []
+            window_title = None
+            if session_row:
+                raw_event_ids = json.loads(session_row["raw_event_ids_json"] or "[]")
+                if raw_event_ids:
+                    placeholders = ",".join(["?"] * len(raw_event_ids))
+                    title_row = db.conn.execute(
+                        """
+                        SELECT window_title
+                        FROM raw_events
+                        WHERE event_id IN ({})
+                          AND COALESCE(window_title, '') != ''
+                        ORDER BY occurred_at DESC
+                        LIMIT 1
+                        """.format(placeholders),
+                        raw_event_ids,
+                    ).fetchone()
+                    window_title = title_row["window_title"] if title_row else None
     except Exception as e:
         return error_resp("BACKEND_UNAVAILABLE", str(e), retryable=True, status=503)
 
-    if not matched:
+    if not session_row:
         return error_resp("SESSION_NOT_FOUND", f"{session_id} not found", status=404)
 
-    s   = matched[0]
-    apps = json.loads(s["apps_json"])
+    s = dict(session_row)
+    apps = json.loads(s.get("apps_json") or "[]")
+
     return jsonify({
         "session": {
             "session_id":       s["session_id"],
@@ -191,19 +232,24 @@ def get_session_detail():
             "ended_at":         s["ended_at"],
             "duration_sec":     s["duration_sec"],
             "primary_source":   s["primary_source"],
+            "source_confidence": s["source_confidence"],
             "candidate_scene":  s["candidate_scene"],
+            "project_ref":      s["project_ref"],
             "apps":             apps,
+            "window_title":     window_title,
         },
         "labels": [
             {
-                "category_id":  s.get("category_id"),
-                "label_name":   s.get("label_name"),
-                "confidence":   s.get("confidence"),
-                "generated_by": s.get("generated_by"),
-                "is_active":    bool(s.get("is_active", True)),
+                "category_id":  row["category_id"],
+                "label_name":   row["label_name"],
+                "confidence":   row["confidence"],
+                "generated_by": row["generated_by"],
+                "is_active":    bool(row["is_active"]),
             }
-        ] if s.get("label_name") else [],
+            for row in label_rows
+        ],
         "interventions": interventions,
+        "raw_event_ids": raw_event_ids,
     })
 
 

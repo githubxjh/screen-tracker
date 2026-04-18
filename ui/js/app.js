@@ -1,0 +1,479 @@
+import { ApiError, ScreenTrackerApi } from "./api.js";
+import { renderTimeline } from "./timeline.js";
+import {
+  CATEGORY_OPTIONS,
+  formatDayHeading,
+  formatDaySubtitle,
+  formatDuration,
+  formatTimeRange,
+  getCategoryMeta,
+  getDayRange,
+  getDisplayLabel,
+  isToday,
+  shiftDate,
+  sumDurations,
+} from "./utils.js";
+
+const api = new ScreenTrackerApi();
+
+const state = {
+  dateKey: getDayRange(new Date()).dateKey,
+  sessions: [],
+  stats: [],
+  selectedSessionId: "",
+  selectedDetail: null,
+};
+
+const dom = {};
+
+document.addEventListener("DOMContentLoaded", () => {
+  bindDom();
+  populateCategoryOptions();
+  bindEvents();
+  renderDateHeader();
+  applyModeNotice();
+  refreshDashboard();
+});
+
+function bindDom() {
+  Object.assign(dom, {
+    pageTitle: document.querySelector("#pageTitle"),
+    pageSubtitle: document.querySelector("#pageSubtitle"),
+    prevDayButton: document.querySelector("#prevDayButton"),
+    nextDayButton: document.querySelector("#nextDayButton"),
+    todayButton: document.querySelector("#todayButton"),
+    refreshButton: document.querySelector("#refreshButton"),
+    healthStatus: document.querySelector("#healthStatus"),
+    totalDuration: document.querySelector("#totalDuration"),
+    sessionCount: document.querySelector("#sessionCount"),
+    timelineRoot: document.querySelector("#timelineRoot"),
+    statsGrid: document.querySelector("#statsGrid"),
+    sessionList: document.querySelector("#sessionList"),
+    detailEmpty: document.querySelector("#detailEmpty"),
+    detailCard: document.querySelector("#detailCard"),
+    detailCategoryBadge: document.querySelector("#detailCategoryBadge"),
+    detailDuration: document.querySelector("#detailDuration"),
+    detailLabel: document.querySelector("#detailLabel"),
+    detailApps: document.querySelector("#detailApps"),
+    detailWindowTitle: document.querySelector("#detailWindowTitle"),
+    detailRange: document.querySelector("#detailRange"),
+    detailScene: document.querySelector("#detailScene"),
+    detailSource: document.querySelector("#detailSource"),
+    detailRawCount: document.querySelector("#detailRawCount"),
+    detailInterventions: document.querySelector("#detailInterventions"),
+    feedbackBanner: document.querySelector("#feedbackBanner"),
+    modeNotice: document.querySelector("#modeNotice"),
+    openCorrectionButton: document.querySelector("#openCorrectionButton"),
+    correctionModal: document.querySelector("#correctionModal"),
+    closeCorrectionButton: document.querySelector("#closeCorrectionButton"),
+    correctionForm: document.querySelector("#correctionForm"),
+    categorySelect: document.querySelector("#categorySelect"),
+    labelInput: document.querySelector("#labelInput"),
+    reasonInput: document.querySelector("#reasonInput"),
+    clearTokenButton: document.querySelector("#clearTokenButton"),
+  });
+}
+
+function bindEvents() {
+  dom.prevDayButton.addEventListener("click", () => {
+    state.dateKey = shiftDate(state.dateKey, -1);
+    refreshDashboard();
+  });
+
+  dom.nextDayButton.addEventListener("click", () => {
+    state.dateKey = shiftDate(state.dateKey, 1);
+    refreshDashboard();
+  });
+
+  dom.todayButton.addEventListener("click", () => {
+    state.dateKey = getDayRange(new Date()).dateKey;
+    refreshDashboard();
+  });
+
+  dom.refreshButton.addEventListener("click", () => {
+    refreshDashboard({ keepSelection: state.selectedSessionId });
+  });
+
+  dom.openCorrectionButton.addEventListener("click", () => {
+    if (state.selectedDetail) {
+      openCorrectionModal();
+    }
+  });
+
+  dom.closeCorrectionButton.addEventListener("click", closeCorrectionModal);
+
+  dom.clearTokenButton.addEventListener("click", () => {
+    api.clearToken();
+    showBanner("已清除浏览器中保存的 Token。", "info");
+  });
+
+  dom.categorySelect.addEventListener("change", () => {
+    const meta = getCategoryMeta(dom.categorySelect.value);
+    if (!dom.labelInput.value || CATEGORY_OPTIONS.some((item) => item.label === dom.labelInput.value)) {
+      dom.labelInput.value = meta.label;
+    }
+  });
+
+  dom.correctionModal.addEventListener("click", (event) => {
+    if (event.target === dom.correctionModal) {
+      closeCorrectionModal();
+    }
+  });
+
+  dom.correctionForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    await submitCorrection();
+  });
+}
+
+function populateCategoryOptions() {
+  dom.categorySelect.innerHTML = "";
+  for (const option of CATEGORY_OPTIONS) {
+    const element = document.createElement("option");
+    element.value = option.id;
+    element.textContent = option.label;
+    dom.categorySelect.append(element);
+  }
+}
+
+function renderDateHeader() {
+  dom.pageTitle.textContent = formatDayHeading(state.dateKey);
+  dom.pageSubtitle.textContent = `${formatDaySubtitle(state.dateKey)} · ${isToday(state.dateKey) ? "今日行为时间线" : "历史行为回顾"}`;
+  dom.todayButton.disabled = isToday(state.dateKey);
+}
+
+function applyModeNotice() {
+  if (window.location.protocol === "file:") {
+    showModeNotice("当前页面是通过 file:// 打开的。由于后端未启用 CORS，请改用 http://127.0.0.1:5000/ui/index.html 访问。");
+    return;
+  }
+  dom.modeNotice.classList.add("hidden");
+}
+
+function showModeNotice(message) {
+  dom.modeNotice.textContent = message;
+  dom.modeNotice.className = "notice is-info";
+}
+
+function showBanner(message, tone = "info") {
+  dom.feedbackBanner.textContent = message;
+  dom.feedbackBanner.className = `notice is-${tone}`;
+}
+
+function hideBanner() {
+  dom.feedbackBanner.className = "notice hidden";
+  dom.feedbackBanner.textContent = "";
+}
+
+function setLoading(loading) {
+  dom.refreshButton.disabled = loading;
+  dom.prevDayButton.disabled = loading;
+  dom.nextDayButton.disabled = loading;
+  dom.todayButton.disabled = loading || isToday(state.dateKey);
+  dom.openCorrectionButton.disabled = loading || !state.selectedDetail;
+}
+
+async function refreshDashboard({ keepSelection = state.selectedSessionId } = {}) {
+  renderDateHeader();
+  hideBanner();
+  await refreshHealth();
+  await loadDayData(keepSelection);
+}
+
+async function refreshHealth() {
+  try {
+    const health = await api.health();
+    dom.healthStatus.textContent = `后端在线 · ${health.session_count} 个会话`;
+    dom.healthStatus.className = "status-pill is-online";
+  } catch {
+    dom.healthStatus.textContent = "后端未连接";
+    dom.healthStatus.className = "status-pill is-offline";
+  }
+}
+
+async function loadDayData(preferredSessionId = "") {
+  setLoading(true);
+
+  try {
+    const range = getDayRange(state.dateKey);
+    const [sessionsPayload, statsPayload] = await Promise.all([
+      api.listSessions(range),
+      api.getStats(range),
+    ]);
+
+    state.sessions = sessionsPayload.items || [];
+    state.stats = statsPayload.items || [];
+    renderOverview();
+    renderStats();
+
+    state.selectedSessionId = resolveSelectedSessionId(preferredSessionId);
+    renderTimeline(dom.timelineRoot, state.sessions, range, {
+      selectedSessionId: state.selectedSessionId,
+      onSelect: handleSessionSelect,
+    });
+    renderSessionList();
+
+    if (state.selectedSessionId) {
+      await loadSessionDetail(state.selectedSessionId);
+    } else {
+      clearDetail();
+    }
+  } catch (error) {
+    state.sessions = [];
+    state.stats = [];
+    state.selectedSessionId = "";
+    clearDetail();
+    renderOverview();
+    renderStats();
+    renderTimeline(dom.timelineRoot, [], getDayRange(state.dateKey), {});
+    renderSessionList();
+    showBanner(getErrorMessage(error), "error");
+  } finally {
+    setLoading(false);
+  }
+}
+
+function resolveSelectedSessionId(preferredSessionId) {
+  if (preferredSessionId && state.sessions.some((session) => session.session_id === preferredSessionId)) {
+    return preferredSessionId;
+  }
+  return state.sessions[0]?.session_id || "";
+}
+
+function renderOverview() {
+  dom.totalDuration.textContent = formatDuration(sumDurations(state.sessions));
+  dom.sessionCount.textContent = `${state.sessions.length} 个会话`;
+}
+
+function renderStats() {
+  dom.statsGrid.innerHTML = "";
+
+  if (!state.stats.length) {
+    dom.statsGrid.append(createEmptyState("当前日期还没有分类统计。"));
+    return;
+  }
+
+  for (const item of state.stats) {
+    const meta = getCategoryMeta(item.group);
+    const card = document.createElement("article");
+    card.className = "stat-card";
+    card.style.borderColor = meta.accent;
+
+    const title = document.createElement("h3");
+    title.textContent = meta.label;
+    title.style.color = meta.accent;
+
+    const duration = document.createElement("p");
+    duration.textContent = formatDuration(item.duration_sec);
+
+    const count = document.createElement("p");
+    count.className = "muted";
+    count.textContent = `${item.session_count} 个会话`;
+
+    card.append(title, duration, count);
+    dom.statsGrid.append(card);
+  }
+}
+
+function renderSessionList() {
+  dom.sessionList.innerHTML = "";
+
+  if (!state.sessions.length) {
+    dom.sessionList.append(createEmptyState("当前没有可展示的会话。"));
+    return;
+  }
+
+  for (const session of state.sessions) {
+    const meta = getCategoryMeta(session.category);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "session-item";
+    if (session.session_id === state.selectedSessionId) {
+      button.classList.add("is-selected");
+    }
+    button.addEventListener("click", () => handleSessionSelect(session.session_id));
+
+    const header = document.createElement("div");
+    header.className = "session-item-header";
+
+    const title = document.createElement("p");
+    title.className = "session-item-title";
+    title.textContent = getDisplayLabel(session);
+
+    const badge = document.createElement("span");
+    badge.className = "category-badge";
+    badge.textContent = meta.shortLabel;
+    badge.style.background = meta.soft;
+    badge.style.color = meta.accent;
+
+    header.append(title, badge);
+
+    const apps = document.createElement("p");
+    apps.className = "session-item-meta";
+    apps.textContent = (session.apps || []).join(" / ") || "未知应用";
+
+    const footer = document.createElement("div");
+    footer.className = "session-item-footer";
+
+    const time = document.createElement("span");
+    time.className = "session-item-meta";
+    time.textContent = formatTimeRange(session.started_at, session.ended_at);
+
+    const duration = document.createElement("span");
+    duration.className = "session-item-meta";
+    duration.textContent = formatDuration(session.duration_sec);
+
+    footer.append(time, duration);
+    button.append(header, apps, footer);
+    dom.sessionList.append(button);
+  }
+}
+
+async function handleSessionSelect(sessionId) {
+  state.selectedSessionId = sessionId;
+  renderSessionList();
+  renderTimeline(dom.timelineRoot, state.sessions, getDayRange(state.dateKey), {
+    selectedSessionId: state.selectedSessionId,
+    onSelect: handleSessionSelect,
+  });
+  await loadSessionDetail(sessionId);
+}
+
+async function loadSessionDetail(sessionId) {
+  try {
+    state.selectedDetail = await api.getSessionDetail(sessionId);
+    renderDetail();
+  } catch (error) {
+    state.selectedDetail = null;
+    clearDetail();
+    showBanner(getErrorMessage(error), "error");
+  }
+}
+
+function clearDetail() {
+  dom.detailCard.classList.add("hidden");
+  dom.detailEmpty.classList.remove("hidden");
+  dom.openCorrectionButton.disabled = true;
+}
+
+function renderDetail() {
+  const detail = state.selectedDetail;
+  if (!detail) {
+    clearDetail();
+    return;
+  }
+
+  const activeLabel = detail.labels.find((item) => item.is_active) || detail.labels[0] || null;
+  const meta = getCategoryMeta(activeLabel?.category_id);
+
+  dom.detailEmpty.classList.add("hidden");
+  dom.detailCard.classList.remove("hidden");
+  dom.openCorrectionButton.disabled = false;
+
+  dom.detailCategoryBadge.textContent = meta.label;
+  dom.detailCategoryBadge.style.background = meta.soft;
+  dom.detailCategoryBadge.style.color = meta.accent;
+  dom.detailDuration.textContent = formatDuration(detail.session.duration_sec);
+  dom.detailLabel.textContent = activeLabel?.label_name || "未分类";
+  dom.detailApps.textContent = (detail.session.apps || []).join(" / ") || "未知应用";
+  dom.detailWindowTitle.textContent = detail.session.window_title || "暂无窗口标题";
+  dom.detailRange.textContent = formatTimeRange(detail.session.started_at, detail.session.ended_at);
+  dom.detailScene.textContent = detail.session.candidate_scene || "unknown";
+  dom.detailSource.textContent = `${detail.session.primary_source} · 置信度 ${detail.session.source_confidence ?? "-"}`;
+  dom.detailRawCount.textContent = String(detail.raw_event_ids?.length || 0);
+
+  renderInterventions(detail.interventions || []);
+}
+
+function renderInterventions(interventions) {
+  dom.detailInterventions.innerHTML = "";
+
+  if (!interventions.length) {
+    dom.detailInterventions.append(createEmptyState("当前会话还没有修正或提醒历史。"));
+    return;
+  }
+
+  for (const item of interventions) {
+    const row = document.createElement("article");
+    row.className = "intervention-item";
+
+    const title = document.createElement("p");
+    title.innerHTML = `<strong>${item.intervention_type}</strong> · ${item.actor}`;
+
+    const reason = document.createElement("p");
+    reason.textContent = item.trigger_reason || "无触发原因";
+
+    const time = document.createElement("p");
+    time.className = "muted";
+    time.textContent = new Date(item.triggered_at).toLocaleString("zh-CN");
+
+    row.append(title, reason, time);
+    dom.detailInterventions.append(row);
+  }
+}
+
+function openCorrectionModal() {
+  const activeLabel = state.selectedDetail?.labels.find((item) => item.is_active) || null;
+  const categoryId = activeLabel?.category_id || "unknown";
+  dom.categorySelect.value = categoryId;
+  dom.labelInput.value = activeLabel?.label_name || getCategoryMeta(categoryId).label;
+  dom.reasonInput.value = "用户手动修正";
+  dom.correctionModal.classList.remove("hidden");
+  dom.correctionModal.setAttribute("aria-hidden", "false");
+}
+
+function closeCorrectionModal() {
+  dom.correctionModal.classList.add("hidden");
+  dom.correctionModal.setAttribute("aria-hidden", "true");
+}
+
+async function submitCorrection() {
+  if (!state.selectedSessionId) {
+    return;
+  }
+
+  const changes = {
+    replace_category: dom.categorySelect.value,
+    replace_label: dom.labelInput.value.trim() || getCategoryMeta(dom.categorySelect.value).label,
+    reason: dom.reasonInput.value.trim() || "用户手动修正",
+  };
+
+  let token = api.getToken();
+  if (!token) {
+    token = window.prompt("请输入 data/.local_token 中的本地 Token，用于写入标签修正：", "") || "";
+    token = api.setToken(token);
+    if (!token) {
+      showBanner("标签修正已取消：未提供本地 Token。", "info");
+      return;
+    }
+  }
+
+  try {
+    await api.updateSessionLabels(state.selectedSessionId, changes, token);
+    closeCorrectionModal();
+    showBanner("标签已更新，正在刷新当前日期数据。", "info");
+    await refreshDashboard({ keepSelection: state.selectedSessionId });
+  } catch (error) {
+    if (error instanceof ApiError && (error.code === "UNAUTHORIZED_CALLER" || error.code === "TOKEN_REQUIRED")) {
+      api.clearToken();
+    }
+    showBanner(getErrorMessage(error), "error");
+  }
+}
+
+function createEmptyState(message) {
+  const element = document.createElement("div");
+  element.className = "empty-state";
+  element.textContent = message;
+  return element;
+}
+
+function getErrorMessage(error) {
+  if (error instanceof ApiError) {
+    return error.message;
+  }
+  if (error instanceof Error) {
+    return error.message;
+  }
+  return "发生了未知错误，请稍后重试。";
+}

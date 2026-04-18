@@ -61,6 +61,23 @@ def make_label(session_id: str) -> dict:
     }
 
 
+def make_events() -> list[dict]:
+    return [
+        {
+            "event_id": "evt_010",
+            "event_type": "app_focus",
+            "occurred_at": "2026-04-11T09:00:00+08:00",
+            "source": "human",
+            "source_confidence": 0.95,
+            "app_name": "Chrome",
+            "window_title": "OpenClaw 兼容行为会话记录层实现规格书 - Google Chrome",
+            "activity_state": "active",
+            "idle_seconds": 0,
+            "context": {},
+        }
+    ]
+
+
 @pytest.fixture
 def workspace_tmpdir():
     base_dir = Path(__file__).parent / "_tmp_pytest"
@@ -86,6 +103,7 @@ def client(workspace_tmpdir, monkeypatch):
         session = make_session()
         db.insert_session(session)
         db.insert_label(make_label(session["session_id"]))
+        db.insert_events(make_events())
 
     with mcp_server.app.test_client() as test_client:
         yield test_client
@@ -161,3 +179,22 @@ class TestUpdateSessionLabelsApi:
         payload = response.get_json()
         assert len(payload["interventions"]) == 1
         assert payload["interventions"][0]["intervention_type"] == "label_correction"
+
+    def test_get_session_detail_returns_window_title_and_raw_event_ids(self, client):
+        response = client.post(
+            "/mcp/sessions/detail",
+            json={"session_id": "ses_20260411_010"},
+        )
+
+        assert response.status_code == 200
+        payload = response.get_json()
+        assert payload["session"]["window_title"] == "OpenClaw 兼容行为会话记录层实现规格书 - Google Chrome"
+        assert payload["raw_event_ids"] == ["evt_010"]
+
+
+class TestUiHosting:
+    def test_ui_index_is_served(self, client):
+        response = client.get("/ui/index.html")
+
+        assert response.status_code == 200
+        assert "ScreenTracker".encode("utf-8") in response.data

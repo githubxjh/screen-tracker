@@ -5,7 +5,7 @@
 
 ## 当前任务
 
-**InterventionRecord 已按 `99_决策.md` 落地完成**，当前重点是验证真实使用数据、推进提醒逻辑和时间线 UI。
+**InterventionRecord + 时间线 UI 步骤 1-3 已落地完成**，当前重点是做真实交互验证、视觉打磨和后续提醒逻辑。
 
 ## 已完成（本轮工作，2026-04-11）
 
@@ -27,19 +27,27 @@
   - `src/mcp_server.py`：`update_session_labels` 原子写入、`list_interventions` 真查询、`get_session_detail` 返回 interventions、启动时 schema init
   - `tests/test_storage.py`（4 个）和 `tests/test_mcp_api.py`（2 个）已新增
 - ✅ 验证通过：
-  - `screen-tracker` 环境下 38 个 pytest 测例通过
+  - `screen-tracker` 环境下 40 个 pytest 测例通过
   - `tests/verify_phase0.py` 运行通过（当前真实库 intervention 计数为 0，尚无真实修正/提醒写入）
+- ✅ 完成 UI 步骤 1-3（`需求文档/ui_spec.md`）：
+  - `ui/`：新增 `index.html`、`css/styles.css`、`js/api.js`、`js/app.js`、`js/timeline.js`、`js/utils.js`
+  - `src/mcp_server.py`：Flask 托管 `ui/`；`get_session_detail` 改为按 ID 直查并返回 `window_title` / `raw_event_ids`
+  - `tests/test_mcp_api.py`：新增 `/ui/index.html` 托管用例和 richer detail 用例
+  - `tests/ui/run-tests.js`：前端 API 封装 + 时间线纯逻辑验证通过
+- ✅ 最新验证通过：
+  - `screen-tracker` 环境下 `pytest tests -v` 40/40 通过
+  - `node --experimental-default-type=module tests/ui/run-tests.js` 通过
 
 ## 进行中
 
-- 🔶 **等待真实使用数据验证**：需要用户或后续功能产生真实 `InterventionRecord`，观察数据形态是否符合预期
+- 🔶 **等待真实使用数据验证**：需要通过 `/ui/index.html` 或后续提醒功能产生真实 `InterventionRecord`，观察数据形态是否符合预期
 
 ## 下一步（按优先级）
 
-1. **【真实验证】** 通过实际标签修正或后续提醒功能，往真实数据库写入第一批 intervention 数据，确认查询结果符合预期
-2. **【下一功能】** 实现提醒触发逻辑（`drift_reminder` / `continue_tracking` / `project_assign_prompt`）
-3. **【性能】** 优化 `get_session_detail`，改成按 `session_id` 直查，避免全量扫描
-4. **【并行】** 时间线 UI 选型讨论（最轻方案：本地 HTML 页面调 MCP 接口）
+1. **【真实验证】** 启动 `src/mcp_server.py` 后访问 `http://127.0.0.1:5000/ui/index.html`，做一次真实标签修正，确认 UI 刷新和数据库写入符合预期
+2. **【视觉打磨】** 按 `需求文档/ui_spec.md` 第 4 步继续优化 `ui/css/styles.css`
+3. **【下一功能】** 实现提醒触发逻辑（`drift_reminder` / `continue_tracking` / `project_assign_prompt`）
+4. **【后续能力】** `MatchRule` 正式生成与存储（Phase 3）
 
 ## 关键文件（本轮新增）
 
@@ -49,7 +57,11 @@
 | `tests/test_label_engine.py` | 标签引擎单元测试（13个） |
 | `tests/verify_phase0.py` | Phase 0 退出条件验证脚本 |
 | `tests/test_storage.py` | InterventionRecord 存储层测试（4个） |
-| `tests/test_mcp_api.py` | MCP 接口 intervention 集成测试（2个） |
+| `tests/test_mcp_api.py` | MCP 接口 + UI 托管集成测试（4个） |
+| `tests/ui/run-tests.js` | 前端 API / 时间线纯逻辑脚本测试入口 |
+| `ui/index.html` | V1 Web UI 入口 |
+| `ui/js/*.js` | UI 功能逻辑、API 封装与工具函数 |
+| `ui/css/styles.css` | UI 基础样式（功能可用版） |
 | `需求文档/变更评审/2026-04-09_.../00_提案.md` | InterventionRecord 落地提案 |
 | `需求文档/变更评审/2026-04-09_.../01_review_*.md` | 外部评审一 |
 | `需求文档/变更评审/2026-04-09_.../02_review_*.md` | 外部评审二 |
@@ -61,8 +73,15 @@
 # 激活正确的 Python 环境
 conda activate screen-tracker   # Python 3.11.15
 
-# 跑现有测试（screen-tracker 环境，应 38/38 通过）
-D:\anaconda\envs\screen-tracker\Scripts\pytest.exe tests\test_session_engine.py tests\test_label_engine.py tests\test_storage.py tests\test_mcp_api.py
+# 跑现有测试（screen-tracker 环境，应 40/40 通过）
+D:\anaconda\envs\screen-tracker\python.exe -m pytest tests -v
+
+# 跑前端脚本测试
+node --experimental-default-type=module tests/ui/run-tests.js
+
+# 启动 MCP 服务并访问 UI
+D:\anaconda\envs\screen-tracker\python.exe src/mcp_server.py
+# 浏览器打开 http://127.0.0.1:5000/ui/index.html
 
 # 跑 Phase 0 验证
 D:\anaconda\envs\screen-tracker\python.exe -X utf8 tests/verify_phase0.py
@@ -70,7 +89,7 @@ D:\anaconda\envs\screen-tracker\python.exe -X utf8 tests/verify_phase0.py
 
 ## 风险 / 注意事项
 
-- `get_session_detail` 仍是全量查询后过滤，功能正确但有性能隐患
+- 标签修正依赖本地 Token；UI 首次提交会提示输入 `data/.local_token`
 - `tests/verify_phase0.py` 现在会正确显示 intervention 接口可查；如果真实库仍为 0 条，这是“尚无真实写入”，不是“接口未实现”
 - 终端默认 `python` 仍可能指向 3.6，执行测试和脚本时优先使用 `screen-tracker` 环境的绝对路径
 
@@ -80,4 +99,4 @@ D:\anaconda\envs\screen-tracker\python.exe -X utf8 tests/verify_phase0.py
 2. 读 `STATUS.md`，获取完整实现状态
 3. 读本文件，确认当前中断点
 4. 去 `需求文档/变更评审/2026-04-09_intervention_record_implementation/` 查看提案、评审与 `99_决策.md`
-5. 从“真实 intervention 数据验证 / 提醒逻辑 / UI 选型”三条线里挑下一项继续推进
+5. 从“真实 UI 验证 / 视觉打磨 / 提醒逻辑”三条线里挑下一项继续推进

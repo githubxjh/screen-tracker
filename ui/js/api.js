@@ -1,0 +1,144 @@
+import { TOKEN_STORAGE_KEY } from "./utils.js";
+
+export class ApiError extends Error {
+  constructor(message, { code = "UNKNOWN_ERROR", status = 0, payload = null } = {}) {
+    super(message);
+    this.name = "ApiError";
+    this.code = code;
+    this.status = status;
+    this.payload = payload;
+  }
+}
+
+export function resolveApiBaseUrl(locationLike = globalThis.location ?? {}) {
+  const protocol = locationLike.protocol || "";
+  const origin = locationLike.origin || "";
+
+  if (protocol === "file:" || !origin || origin === "null") {
+    return "http://127.0.0.1:5000";
+  }
+  return origin.replace(/\/+$/, "");
+}
+
+export class ScreenTrackerApi {
+  constructor({
+    baseUrl = resolveApiBaseUrl(),
+    fetchImpl = (...args) => globalThis.fetch(...args),
+    storage = globalThis.localStorage ?? null,
+  } = {}) {
+    this.baseUrl = baseUrl.replace(/\/+$/, "");
+    this.fetchImpl = fetchImpl;
+    this.storage = storage;
+  }
+
+  getToken() {
+    return this.storage?.getItem(TOKEN_STORAGE_KEY) || "";
+  }
+
+  setToken(token) {
+    const safeToken = String(token || "").trim();
+    if (safeToken && this.storage) {
+      this.storage.setItem(TOKEN_STORAGE_KEY, safeToken);
+    }
+    return safeToken;
+  }
+
+  clearToken() {
+    this.storage?.removeItem(TOKEN_STORAGE_KEY);
+  }
+
+  async health() {
+    return this.request("/health", { method: "GET" });
+  }
+
+  async listSessions(timeRange) {
+    return this.request("/mcp/sessions/list", {
+      method: "POST",
+      body: { time_range: { start: timeRange.start, end: timeRange.end } },
+    });
+  }
+
+  async getStats(timeRange) {
+    return this.request("/mcp/stats", {
+      method: "POST",
+      body: { time_range: { start: timeRange.start, end: timeRange.end } },
+    });
+  }
+
+  async getSessionDetail(sessionId) {
+    return this.request("/mcp/sessions/detail", {
+      method: "POST",
+      body: { session_id: sessionId },
+    });
+  }
+
+  async updateSessionLabels(sessionId, changes, token = "") {
+    const bearerToken = String(token || this.getToken()).trim();
+    if (!bearerToken) {
+      throw new ApiError("需要本地 Token 才能修正标签。请从 data/.local_token 复制后重试。", {
+        code: "TOKEN_REQUIRED",
+        status: 401,
+      });
+    }
+
+    return this.request("/mcp/sessions/update_labels", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${bearerToken}`,
+      },
+      body: {
+        session_id: sessionId,
+        changes,
+        actor: "user",
+      },
+    });
+  }
+
+  async request(path, { method = "GET", headers = {}, body } = {}) {
+    const requestHeaders = { ...headers };
+    if (body !== undefined) {
+      requestHeaders["Content-Type"] = "application/json";
+    }
+
+    let response;
+    try {
+      response = await this.fetchImpl(`${this.baseUrl}${path}`, {
+        method,
+        headers: requestHeaders,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
+    } catch (error) {
+      throw new ApiError(
+        "无法连接到本地后端。请先启动 src/mcp_server.py，并通过 http://127.0.0.1:5000/ui/index.html 打开页面。",
+        {
+          code: "NETWORK_ERROR",
+          payload: error,
+        },
+      );
+    }
+
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+
+    if (!response.ok) {
+      if (payload?.error) {
+        throw new ApiError(payload.error.message, {
+          code: payload.error.code,
+          status: response.status,
+          payload,
+        });
+      }
+      throw new ApiError(`请求失败 (${response.status})`, {
+        code: "HTTP_ERROR",
+        status: response.status,
+        payload,
+      });
+    }
+
+    return payload;
+  }
+}

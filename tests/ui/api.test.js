@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+
+import { ScreenTrackerApi, resolveApiBaseUrl } from "../../ui/js/api.js";
+
+function createStorage(initialToken = "") {
+  const store = new Map();
+  if (initialToken) {
+    store.set("screen-tracker.local-token", initialToken);
+  }
+
+  return {
+    getItem(key) {
+      return store.has(key) ? store.get(key) : null;
+    },
+    setItem(key, value) {
+      store.set(key, value);
+    },
+    removeItem(key) {
+      store.delete(key);
+    },
+  };
+}
+
+export function runApiTests() {
+  const baseUrl = resolveApiBaseUrl({ protocol: "file:", origin: "null" });
+  assert.equal(baseUrl, "http://127.0.0.1:5000");
+}
+
+export async function runApiMutationTests() {
+  let capturedRequest = null;
+  const storage = createStorage("test-token");
+  const api = new ScreenTrackerApi({
+    baseUrl: "http://127.0.0.1:5000",
+    storage,
+    fetchImpl: async (url, options) => {
+      capturedRequest = { url, options };
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ updated: true }),
+      };
+    },
+  });
+
+  const result = await api.updateSessionLabels("ses_20260411_010", {
+    replace_category: "learning",
+    replace_label: "学习",
+    reason: "用户手动修正",
+  });
+
+  assert.deepEqual(result, { updated: true });
+  assert.equal(capturedRequest.url, "http://127.0.0.1:5000/mcp/sessions/update_labels");
+  assert.equal(capturedRequest.options.method, "POST");
+  assert.equal(capturedRequest.options.headers.Authorization, "Bearer test-token");
+
+  const body = JSON.parse(capturedRequest.options.body);
+  assert.equal(body.session_id, "ses_20260411_010");
+  assert.equal(body.actor, "user");
+  assert.equal(body.changes.replace_category, "learning");
+}

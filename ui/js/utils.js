@@ -1,0 +1,154 @@
+export const TOKEN_STORAGE_KEY = "screen-tracker.local-token";
+
+export const CATEGORY_META = {
+  code_development: {
+    id: "code_development",
+    label: "代码开发",
+    shortLabel: "代码",
+    accent: "var(--color-code)",
+    soft: "var(--color-code-bg)",
+  },
+  instant_messaging: {
+    id: "instant_messaging",
+    label: "即时通讯",
+    shortLabel: "通讯",
+    accent: "var(--color-im)",
+    soft: "var(--color-im-bg)",
+  },
+  browser: {
+    id: "browser",
+    label: "浏览器",
+    shortLabel: "浏览器",
+    accent: "var(--color-browser)",
+    soft: "var(--color-browser-bg)",
+  },
+  gaming: {
+    id: "gaming",
+    label: "游戏",
+    shortLabel: "游戏",
+    accent: "var(--color-gaming)",
+    soft: "var(--color-gaming-bg)",
+  },
+  learning: {
+    id: "learning",
+    label: "学习",
+    shortLabel: "学习",
+    accent: "var(--color-learning)",
+    soft: "var(--color-learning-bg)",
+  },
+  unknown: {
+    id: "unknown",
+    label: "未分类",
+    shortLabel: "未分类",
+    accent: "var(--color-unknown)",
+    soft: "var(--color-unknown-bg)",
+  },
+};
+
+export const CATEGORY_OPTIONS = [
+  CATEGORY_META.code_development,
+  CATEGORY_META.instant_messaging,
+  CATEGORY_META.browser,
+  CATEGORY_META.gaming,
+  CATEGORY_META.learning,
+  CATEGORY_META.unknown,
+];
+
+const WEEKDAYS = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
+
+function pad(value) {
+  return String(value).padStart(2, "0");
+}
+
+export function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+
+export function parseDateKey(dateKey) {
+  const [year, month, day] = dateKey.split("-").map(Number);
+  return new Date(year, month - 1, day);
+}
+
+export function toDateKey(dateLike) {
+  const date = dateLike instanceof Date ? new Date(dateLike.getTime()) : new Date(dateLike);
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+export function getDayRange(dateLike) {
+  const dateKey = typeof dateLike === "string" ? dateLike : toDateKey(dateLike);
+  const startDate = parseDateKey(dateKey);
+  const endDate = new Date(startDate.getTime());
+  endDate.setHours(23, 59, 59, 0);
+  const exclusiveEndDate = new Date(startDate.getTime());
+  exclusiveEndDate.setDate(exclusiveEndDate.getDate() + 1);
+
+  return {
+    dateKey,
+    start: `${dateKey}T00:00:00`,
+    end: `${dateKey}T23:59:59`,
+    startDate,
+    endDate,
+    exclusiveEndDate,
+  };
+}
+
+export function shiftDate(dateKey, deltaDays) {
+  const date = parseDateKey(dateKey);
+  date.setDate(date.getDate() + deltaDays);
+  return toDateKey(date);
+}
+
+export function isToday(dateKey) {
+  return dateKey === toDateKey(new Date());
+}
+
+export function formatDuration(totalSeconds) {
+  const safeSeconds = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  const hours = Math.floor(safeSeconds / 3600);
+  const minutes = Math.floor((safeSeconds % 3600) / 60);
+
+  if (hours === 0) {
+    return `${minutes}分`;
+  }
+  if (minutes === 0) {
+    return `${hours}小时`;
+  }
+  return `${hours}小时${minutes}分`;
+}
+
+export function formatTime(isoString) {
+  if (!isoString) {
+    return "未知";
+  }
+  const date = new Date(isoString);
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+export function formatTimeRange(startIso, endIso) {
+  return `${formatTime(startIso)} - ${formatTime(endIso)}`;
+}
+
+export function formatDayHeading(dateKey) {
+  const date = parseDateKey(dateKey);
+  return `${date.getMonth() + 1}月${date.getDate()}日`;
+}
+
+export function formatDaySubtitle(dateKey) {
+  const date = parseDateKey(dateKey);
+  return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日 ${WEEKDAYS[date.getDay()]}`;
+}
+
+export function sumDurations(items = []) {
+  return items.reduce((total, item) => total + (Number(item.duration_sec) || 0), 0);
+}
+
+export function getCategoryMeta(categoryId) {
+  return CATEGORY_META[categoryId] || CATEGORY_META.unknown;
+}
+
+export function getDisplayLabel(entity) {
+  if (!entity) {
+    return CATEGORY_META.unknown.label;
+  }
+  return entity.label || entity.label_name || getCategoryMeta(entity.category || entity.category_id).label;
+}
