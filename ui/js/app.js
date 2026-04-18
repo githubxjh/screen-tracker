@@ -22,6 +22,8 @@ const state = {
   stats: [],
   selectedSessionId: "",
   selectedDetail: null,
+  searchQuery: "",
+  filterCategory: "",
 };
 
 const dom = {};
@@ -72,6 +74,8 @@ function bindDom() {
     reasonInput: document.querySelector("#reasonInput"),
     clearTokenButton: document.querySelector("#clearTokenButton"),
     mockNavItems: document.querySelectorAll(".mock-nav-item"),
+    searchInput: document.querySelector("#searchInput"),
+    filterSelect: document.querySelector("#filterSelect"),
   });
 }
 
@@ -132,15 +136,56 @@ function bindEvents() {
       setTimeout(() => hideBanner(), 3000);
     });
   }
+
+  dom.searchInput.addEventListener("input", (e) => {
+    state.searchQuery = e.target.value.trim().toLowerCase();
+    applyFilters();
+  });
+
+  dom.filterSelect.addEventListener("change", (e) => {
+    state.filterCategory = e.target.value;
+    applyFilters();
+  });
+}
+
+function applyFilters() {
+  const filteredSessions = state.sessions.filter(session => {
+    if (state.filterCategory && session.category !== state.filterCategory) {
+      return false;
+    }
+    if (state.searchQuery) {
+      const q = state.searchQuery;
+      const labelMatch = getDisplayLabel(session).toLowerCase().includes(q);
+      const appMatch = (session.apps || []).some(a => a.toLowerCase().includes(q));
+      return labelMatch || appMatch;
+    }
+    return true;
+  });
+
+  renderSessionList(filteredSessions);
+  
+  const range = getDayRange(state.dateKey);
+  renderTimeline(dom.timelineRoot, filteredSessions, range, {
+    selectedSessionId: state.selectedSessionId,
+    onSelect: handleSessionSelect,
+  });
 }
 
 function populateCategoryOptions() {
   dom.categorySelect.innerHTML = "";
+  if (dom.filterSelect) dom.filterSelect.innerHTML = '<option value="">全部类别</option>';
   for (const option of CATEGORY_OPTIONS) {
     const element = document.createElement("option");
     element.value = option.id;
     element.textContent = option.label;
     dom.categorySelect.append(element);
+
+    if (dom.filterSelect) {
+      const filterEl = document.createElement("option");
+      filterEl.value = option.id;
+      filterEl.textContent = option.label;
+      dom.filterSelect.append(filterEl);
+    }
   }
 }
 
@@ -190,8 +235,8 @@ async function refreshDashboard({ keepSelection = state.selectedSessionId } = {}
 
 async function refreshHealth() {
   try {
-    const health = await api.health();
-    dom.healthStatus.textContent = `后端在线 · ${health.session_count} 个会话`;
+    await api.health();
+    dom.healthStatus.textContent = `后端在线`;
     dom.healthStatus.className = "status-pill is-online";
   } catch {
     dom.healthStatus.textContent = "后端未连接";
@@ -222,12 +267,14 @@ async function loadDayData(preferredSessionId = "") {
     renderOverview();
     renderStats();
 
+    // Reset filters on new day load
+    state.searchQuery = "";
+    state.filterCategory = "";
+    dom.searchInput.value = "";
+    dom.filterSelect.value = "";
+
     state.selectedSessionId = resolveSelectedSessionId(preferredSessionId);
-    renderTimeline(dom.timelineRoot, state.sessions, range, {
-      selectedSessionId: state.selectedSessionId,
-      onSelect: handleSessionSelect,
-    });
-    renderSessionList();
+    applyFilters(); // This will call renderTimeline and renderSessionList
 
     if (state.selectedSessionId) {
       await loadSessionDetail(state.selectedSessionId);
@@ -241,8 +288,7 @@ async function loadDayData(preferredSessionId = "") {
     clearDetail();
     renderOverview();
     renderStats();
-    renderTimeline(dom.timelineRoot, [], getDayRange(state.dateKey), {});
-    renderSessionList();
+    applyFilters();
     showBanner(getErrorMessage(error), "error");
   } finally {
     setLoading(false);
@@ -292,15 +338,15 @@ function renderStats() {
   }
 }
 
-function renderSessionList() {
+function renderSessionList(sessionsToRender = state.sessions) {
   dom.sessionList.innerHTML = "";
 
-  if (!state.sessions.length) {
+  if (!sessionsToRender.length) {
     dom.sessionList.append(createEmptyState("当前没有可展示的会话。"));
     return;
   }
 
-  for (const session of state.sessions) {
+  for (const session of sessionsToRender) {
     const meta = getCategoryMeta(session.category);
     const button = document.createElement("button");
     button.type = "button";
@@ -348,11 +394,7 @@ function renderSessionList() {
 
 async function handleSessionSelect(sessionId) {
   state.selectedSessionId = sessionId;
-  renderSessionList();
-  renderTimeline(dom.timelineRoot, state.sessions, getDayRange(state.dateKey), {
-    selectedSessionId: state.selectedSessionId,
-    onSelect: handleSessionSelect,
-  });
+  applyFilters();
   await loadSessionDetail(sessionId);
 }
 
@@ -442,6 +484,7 @@ function openCorrectionModal() {
 function closeCorrectionModal() {
   dom.correctionModal.classList.add("hidden");
   dom.correctionModal.setAttribute("aria-hidden", "true");
+  dom.openCorrectionButton.focus();
 }
 
 async function submitCorrection() {

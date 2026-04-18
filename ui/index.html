@@ -6,6 +6,7 @@
     <title>ScreenTracker</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="icon" href="data:;base64,iVBORw0KGgo=">
     <link rel="stylesheet" href="./css/styles.css" />
   </head>
   <body>
@@ -94,11 +95,17 @@
         </section>
 
         <div class="content-grid">
-          <section class="panel">
-            <div class="section-head">
+          <section class="panel session-list-panel">
+            <div class="section-head section-head-wrap">
               <div>
                 <p class="eyebrow">会话列表</p>
                 <h2>按时间排序</h2>
+              </div>
+              <div class="list-filters">
+                <input id="searchInput" class="filter-input" type="text" placeholder="搜索此日应用/标题..." />
+                <select id="filterSelect" class="filter-input">
+                  <option value="">全部类别</option>
+                </select>
               </div>
             </div>
             <div id="sessionList" class="session-list"></div>
