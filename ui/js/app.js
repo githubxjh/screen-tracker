@@ -347,10 +347,15 @@ function createAppChip(appName) {
   const chip = document.createElement("span");
   chip.className = "app-chip";
   chip.title = String(appName || meta.label || "未知应用");
+  chip.dataset.appKey = meta.canonicalKey;
+  chip.style.borderColor = meta.chipBorder;
+  chip.style.color = meta.textColor;
 
   const mark = document.createElement("span");
   mark.className = "app-chip-mark";
   mark.textContent = meta.badge;
+  mark.style.background = meta.badgeBg;
+  mark.style.color = meta.badgeTextColor;
 
   const label = document.createElement("span");
   label.className = "app-chip-label";

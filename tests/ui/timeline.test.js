@@ -60,4 +60,30 @@ export function runUtilsTests() {
   const fallback = getAppDisplayMeta("my_weird_app.exe");
   assert.equal(fallback.label, "My Weird App");
   assert.equal(fallback.badge, "MW");
+
+  const edgeFromProcess = getAppDisplayMeta("msedge.exe");
+  const edgeFromName = getAppDisplayMeta("Microsoft Edge");
+  assert.equal(edgeFromProcess.canonicalKey, edgeFromName.canonicalKey);
+  assert.equal(edgeFromProcess.chipBg, edgeFromName.chipBg);
+  assert.equal(edgeFromProcess.badgeBg, edgeFromName.badgeBg);
+
+  const qqA = getAppDisplayMeta("QQ.exe");
+  const qqB = getAppDisplayMeta("qq");
+  assert.equal(qqA.canonicalKey, qqB.canonicalKey);
+  assert.equal(qqA.chipBorder, qqB.chipBorder);
+
+  const unknownA = getAppDisplayMeta("Search Host.exe");
+  const unknownB = getAppDisplayMeta("search_host");
+  assert.equal(unknownA.canonicalKey, unknownB.canonicalKey);
+  assert.equal(unknownA.chipBg, unknownB.chipBg);
+  assert.equal(unknownA.badgeBg, unknownB.badgeBg);
+  assert.equal(unknownA.textColor, unknownB.textColor);
+
+  for (const meta of [edgeFromProcess, qqA, unknownA]) {
+    assert.ok(meta.chipBg);
+    assert.ok(meta.chipBorder);
+    assert.ok(meta.badgeBg);
+    assert.ok(meta.textColor);
+    assert.ok(meta.badgeTextColor);
+  }
 }

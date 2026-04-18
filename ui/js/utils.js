@@ -58,32 +58,78 @@ export const APP_DISPLAY_META = {
   weixin: {
     label: "微信",
     badge: "微",
+    aliases: ["wechat", "wechatappex"],
+    hue: 145,
   },
   code: {
     label: "VS Code",
     badge: "VS",
+    aliases: ["vscode"],
+    hue: 214,
   },
   powershell: {
     label: "PowerShell",
     badge: "PS",
+    aliases: ["pwsh"],
+    hue: 221,
   },
   windowsterminal: {
     label: "Windows Terminal",
     badge: "WT",
+    aliases: ["microsoftterminal", "terminal"],
+    hue: 200,
   },
   chrome: {
     label: "Chrome",
     badge: "CH",
+    aliases: ["googlechrome"],
+    hue: 38,
   },
   msedge: {
     label: "Microsoft Edge",
     badge: "ME",
+    aliases: ["microsoftedge", "edge"],
+    hue: 201,
   },
   firefox: {
     label: "Firefox",
     badge: "FF",
+    aliases: [],
+    hue: 18,
+  },
+  qq: {
+    label: "QQ",
+    badge: "QQ",
+    aliases: [],
+    hue: 225,
+  },
+  wps: {
+    label: "WPS",
+    badge: "WP",
+    aliases: ["wpsoffice"],
+    hue: 6,
+  },
+  doubao: {
+    label: "豆包",
+    badge: "豆",
+    aliases: [],
+    hue: 28,
+  },
+  antigravity: {
+    label: "Antigravity",
+    badge: "AN",
+    aliases: [],
+    hue: 258,
   },
 };
+
+const APP_ALIAS_TO_KEY = Object.entries(APP_DISPLAY_META).reduce((lookup, [canonicalKey, meta]) => {
+  lookup[canonicalKey] = canonicalKey;
+  for (const alias of meta.aliases || []) {
+    lookup[alias] = canonicalKey;
+  }
+  return lookup;
+}, {});
 
 const WEEKDAYS = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
 
@@ -182,7 +228,7 @@ function normalizeAppKey(rawName) {
     .trim()
     .replace(/^.*[\\/]/, "")
     .replace(/\.exe$/i, "")
-    .replace(/\s+/g, "")
+    .replace(/[\s_-]+/g, "")
     .toLowerCase();
 }
 
@@ -232,16 +278,46 @@ function humanizeAppName(rawName) {
   return toTitleCase(words);
 }
 
+function hashString(value) {
+  let hash = 2166136261;
+
+  for (const char of String(value || "")) {
+    hash ^= char.charCodeAt(0);
+    hash = Math.imul(hash, 16777619);
+  }
+
+  return hash >>> 0;
+}
+
+function getStableHue(key) {
+  return hashString(key) % 360;
+}
+
+function buildAppColorTokens(hue) {
+  const normalizedHue = ((Number(hue) % 360) + 360) % 360;
+
+  return {
+    chipBg: `hsl(${normalizedHue}, 68%, 95%)`,
+    chipBorder: `hsl(${normalizedHue}, 46%, 79%)`,
+    badgeBg: `hsl(${normalizedHue}, 62%, 84%)`,
+    textColor: `hsl(${normalizedHue}, 34%, 28%)`,
+    badgeTextColor: `hsl(${normalizedHue}, 40%, 24%)`,
+  };
+}
+
 export function getAppDisplayMeta(rawName) {
   const key = normalizeAppKey(rawName);
-  const preset = APP_DISPLAY_META[key];
+  const canonicalKey = APP_ALIAS_TO_KEY[key] || key;
+  const preset = APP_DISPLAY_META[canonicalKey];
 
   if (preset) {
     return {
       rawName,
       key,
+      canonicalKey,
       label: preset.label,
       badge: preset.badge,
+      ...buildAppColorTokens(preset.hue),
     };
   }
 
@@ -249,8 +325,10 @@ export function getAppDisplayMeta(rawName) {
   return {
     rawName,
     key,
+    canonicalKey,
     label,
     badge: toBadge(label),
+    ...buildAppColorTokens(getStableHue(canonicalKey)),
   };
 }
 
