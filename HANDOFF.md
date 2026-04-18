@@ -5,98 +5,103 @@
 
 ## 当前任务
 
-**InterventionRecord + 时间线 UI 步骤 1-3 已落地完成**，当前重点是做真实交互验证、视觉打磨和后续提醒逻辑。
+**UI 视觉重设计已完成（2026-04-18）**，设计规范已对齐，下一步是做真实数据验证与下一功能迭代。
 
-## 已完成（本轮工作，2026-04-11）
+---
 
-- ✅ 确认 Python 环境：`screen-tracker` conda 环境（Python 3.11.15），位于 `D:\anaconda\envs\screen-tracker\`
-- ✅ 安装 pytest 9.0.3 + pytest-mock 到 `screen-tracker` 环境
-- ✅ 配置 VS Code 解释器指向 `screen-tracker`（`.vscode/settings.json` 已更新）
-- ✅ 建立最小测试基线：`tests/test_session_engine.py`（19 个测例）+ `tests/test_label_engine.py`（13 个测例），全部通过
-- ✅ Phase 0 退出条件验证（`tests/verify_phase0.py`）：
-  - 退出条件 #1（可读时间线）✅ 通过
-  - 退出条件 #2（OpenClaw 可消费结构化会话）✅ 通过
-  - 退出条件 #3（标签准确率有基线）✅ 工具类 100% 通过，浏览器类待补充样本
-- ✅ 发现并记录 Phase 0 关键发现：微信进程名为 `Weixin`（规则关键字匹配正确）；超长会话（6小时不切分）是真实行为
-- ✅ 完成 InterventionRecord 评审与决策包：
-  - 提案：`需求文档/变更评审/2026-04-09_intervention_record_implementation/00_提案.md`
-  - 评审：`01_review_待填写_评审者一.md`、`02_review_待填写_评审者二.md`
-  - 决策：`99_决策.md`
-- ✅ 完成 InterventionRecord 实现：
-  - `src/storage.py`：新增 `interventions` 表、显式 FK、`insert_intervention()`、`query_interventions()`、`apply_label_correction()`
-  - `src/mcp_server.py`：`update_session_labels` 原子写入、`list_interventions` 真查询、`get_session_detail` 返回 interventions、启动时 schema init
-  - `tests/test_storage.py`（4 个）和 `tests/test_mcp_api.py`（2 个）已新增
-- ✅ 验证通过：
-  - `screen-tracker` 环境下 40 个 pytest 测例通过
-  - `tests/verify_phase0.py` 运行通过（当前真实库 intervention 计数为 0，尚无真实修正/提醒写入）
-- ✅ 完成 UI 步骤 1-3（`需求文档/ui_spec.md`）：
-  - `ui/`：新增 `index.html`、`css/styles.css`、`js/api.js`、`js/app.js`、`js/timeline.js`、`js/utils.js`
-  - `src/mcp_server.py`：Flask 托管 `ui/`；`get_session_detail` 改为按 ID 直查并返回 `window_title` / `raw_event_ids`
-  - `tests/test_mcp_api.py`：新增 `/ui/index.html` 托管用例和 richer detail 用例
-  - `tests/ui/run-tests.js`：前端 API 封装 + 时间线纯逻辑验证通过
-- ✅ 最新验证通过：
-  - `screen-tracker` 环境下 `pytest tests -v` 40/40 通过
-  - `node --experimental-default-type=module tests/ui/run-tests.js` 通过
+## 已完成（本轮工作，2026-04-18）
+
+- ✅ 确认 UI 自动测试路径：AI 可通过 `browser_subagent` 工具自动点击/验证，无需人工全程干预
+- ✅ 讨论并确定了 UI 设计方向：**轻色卡片风**（对标 GND Leads + Purity UI 参考图）
+- ✅ **完全重写 `ui/css/styles.css`**：
+  - 引入 Google Fonts（Inter），提升字体现代感
+  - 背景改为 `#F7F9FC` 纯净浅灰，移除蓝色渐变
+  - 统计卡片改为软色色块（薄荷绿/浅蓝/浅紫/浅粉），通过 `[data-category]` CSS 选择器驱动
+  - 侧边栏：白底 + 青绿高亮活跃项，去掉厚重阴影
+  - 按钮：青绿主色（`#4ECDC4`），hover 有上浮微动画
+  - 整体增加 transition 微动效，现代感明显提升
+- ✅ **更新 `ui/js/app.js`**：`renderStats()` 改用 `data-category` 属性，与 CSS 令牌对齐（移除旧的内联 style 颜色覆盖）
+- ✅ **更新 `ui/index.html`**：加入 Google Fonts preconnect，按钮文案优化
+- ✅ **更新 `AGENTS.md`**：将 `需求文档/ui_spec.md` 路径加入核心文档列表
+
+---
+
+## UI 设计决策（已定，下一个 AI 须遵守）
+
+| 决策 | 具体值 |
+|------|--------|
+| **字体** | Inter（Google Fonts），回退 -apple-system / Microsoft YaHei |
+| **页面背景** | `#F7F9FC` |
+| **卡片背景** | `#FFFFFF`，边框 `#E2E8F0` |
+| **主强调色** | `#4ECDC4`（青绿） |
+| **悬停强调色** | `#38B2AC` |
+| **主文字** | `#1A202C` |
+| **次要文字** | `#718096` |
+| **圆角** | 卡片 `16px`，按钮 `12px`，标签 `999px` |
+| **统计卡片颜色** | 由 `data-category` + CSS 变量驱动，不用内联 style |
+| **参考图位置** | `ui设计参考/参考设计图3/`（GND Leads 截图） |
+| **设计规范文档** | `需求文档/ui_spec.md`（Section 8 为视觉约束） |
+
+---
 
 ## 进行中
 
-- 🔶 **等待真实使用数据验证**：需要通过 `/ui/index.html` 或后续提醒功能产生真实 `InterventionRecord`，观察数据形态是否符合预期
+- 🔶 **等待真实使用数据验证**：统计卡片、时间线的彩色区块需要有真实会话数据才能全面检验外观
+
+---
 
 ## 下一步（按优先级）
 
-1. **【真实验证】** 启动 `src/mcp_server.py` 后访问 `http://127.0.0.1:5000/ui/index.html`，做一次真实标签修正，确认 UI 刷新和数据库写入符合预期
-2. **【视觉打磨】** 按 `需求文档/ui_spec.md` 第 4 步继续优化 `ui/css/styles.css`
-3. **【下一功能】** 实现提醒触发逻辑（`drift_reminder` / `continue_tracking` / `project_assign_prompt`）
-4. **【后续能力】** `MatchRule` 正式生成与存储（Phase 3）
+1. **【真实验证 UI】** 切换到有历史数据的日期（← 前一天），确认彩色统计卡片、时间线色块正常显示
+2. **【修 Bug / 细节打磨】** 根据真实数据暴露的任何视觉问题（卡片截断、颜色偏差），继续调 CSS
+3. **【功能：提醒逻辑】** 实现 `drift_reminder` / `continue_tracking` 提醒触发（下一个主要功能）
+4. **【功能：MatchRule】** 正式生成与存储（Phase 3）
+5. **【测试自动化】** 补充浏览器自动化测试（可用 AI `browser_subagent` 替代人工点击）
 
-## 关键文件（本轮新增）
+---
+
+## 关键文件（UI 相关）
 
 | 文件 | 作用 |
 |------|------|
-| `tests/test_session_engine.py` | 会话引擎单元测试（19个） |
-| `tests/test_label_engine.py` | 标签引擎单元测试（13个） |
-| `tests/verify_phase0.py` | Phase 0 退出条件验证脚本 |
-| `tests/test_storage.py` | InterventionRecord 存储层测试（4个） |
-| `tests/test_mcp_api.py` | MCP 接口 + UI 托管集成测试（4个） |
-| `tests/ui/run-tests.js` | 前端 API / 时间线纯逻辑脚本测试入口 |
-| `ui/index.html` | V1 Web UI 入口 |
-| `ui/js/*.js` | UI 功能逻辑、API 封装与工具函数 |
-| `ui/css/styles.css` | UI 基础样式（功能可用版） |
-| `需求文档/变更评审/2026-04-09_.../00_提案.md` | InterventionRecord 落地提案 |
-| `需求文档/变更评审/2026-04-09_.../01_review_*.md` | 外部评审一 |
-| `需求文档/变更评审/2026-04-09_.../02_review_*.md` | 外部评审二 |
-| `需求文档/变更评审/2026-04-09_.../99_决策.md` | 最终决策与实施边界 |
+| `ui/index.html` | V1 Web UI 入口，已加 Google Fonts preconnect |
+| `ui/css/styles.css` | ✅ 2026-04-18 重写，Inter + 软色卡片 + 青绿主色 |
+| `ui/js/app.js` | renderStats() 已改用 data-category，其余逻辑不变 |
+| `ui/js/timeline.js` | 时间线渲染逻辑（未改动） |
+| `ui/js/api.js` | MCP API 封装（未改动） |
+| `ui/js/utils.js` | 工具函数 + 颜色 meta（未改动，仍用 meta.soft/meta.accent 控制会话列表徽章） |
+| `需求文档/ui_spec.md` | UI 规格书，Section 8 为视觉约束，**任何 AI 改 UI 前必须先读** |
+| `ui设计参考/参考设计图3/` | 用户认可的参考设计图（GND Leads 风格） |
+
+---
 
 ## 环境快速启动
 
 ```powershell
-# 激活正确的 Python 环境
-conda activate screen-tracker   # Python 3.11.15
+# 启动 MCP 后端（必须先启动才能看到 UI 数据）
+& "D:\anaconda\envs\screen-tracker\python.exe" src/mcp_server.py
 
-# 跑现有测试（screen-tracker 环境，应 40/40 通过）
-D:\anaconda\envs\screen-tracker\python.exe -m pytest tests -v
+# 浏览器访问
+# http://127.0.0.1:5000/ui/index.html
 
-# 跑前端脚本测试
-node --experimental-default-type=module tests/ui/run-tests.js
-
-# 启动 MCP 服务并访问 UI
-D:\anaconda\envs\screen-tracker\python.exe src/mcp_server.py
-# 浏览器打开 http://127.0.0.1:5000/ui/index.html
-
-# 跑 Phase 0 验证
-D:\anaconda\envs\screen-tracker\python.exe -X utf8 tests/verify_phase0.py
+# 跑后端测试
+& "D:\anaconda\envs\screen-tracker\python.exe" -m pytest tests/ -v
 ```
+
+---
 
 ## 风险 / 注意事项
 
-- 标签修正依赖本地 Token；UI 首次提交会提示输入 `data/.local_token`
-- `tests/verify_phase0.py` 现在会正确显示 intervention 接口可查；如果真实库仍为 0 条，这是“尚无真实写入”，不是“接口未实现”
-- 终端默认 `python` 仍可能指向 3.6，执行测试和脚本时优先使用 `screen-tracker` 环境的绝对路径
+- `ui/css/styles.css` 的 stat-card 颜色**完全由 CSS `[data-category]` 控制**，JS 不再覆盖颜色；不要在 JS 里重新加 `style.color` 或 `style.background`
+- Session list 的徽章颜色仍由 `utils.js` 里的 `getCategoryMeta().soft` / `.accent` 控制（行内 style），和 stat-card 不同，这是有意设计
+- 终端默认 `python` 仍可能指向 3.6，执行测试和脚本时优先使用绝对路径
+
+---
 
 ## 恢复方式
 
-1. 先读 `AGENTS.md`，确认项目规则和技能入口
+1. 先读 `AGENTS.md`，确认项目规则（包括核心文档路径）
 2. 读 `STATUS.md`，获取完整实现状态
 3. 读本文件，确认当前中断点
-4. 去 `需求文档/变更评审/2026-04-09_intervention_record_implementation/` 查看提案、评审与 `99_决策.md`
-5. 从“真实 UI 验证 / 视觉打磨 / 提醒逻辑”三条线里挑下一项继续推进
+4. 读 `需求文档/ui_spec.md`，了解 UI 设计约束
+5. 从"真实 UI 验证 / 提醒逻辑 / MatchRule"三条线里挑下一项推进

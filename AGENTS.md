@@ -31,6 +31,7 @@
 - 当前交接：`HANDOFF.md` — 当前会话 / 当前阶段的接手面板
 - 变更协议：`CHANGE_PROTOCOL.md` — 需求变更后的文档同步顺序
 - 重大评审：`REVIEW_PROTOCOL.md` — 重大需求变更前的提案、独立评审与决策流程
+- **UI 规格书**：`需求文档/ui_spec.md` — Web UI 唯一设计真相（功能清单、API 规格、视觉约束 Section 8）；**任何 AI 修改 UI 前必须先读此文档**
 
 ## 推荐使用的 Skills
 

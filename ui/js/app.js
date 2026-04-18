@@ -257,17 +257,18 @@ function renderStats() {
     const meta = getCategoryMeta(item.group);
     const card = document.createElement("article");
     card.className = "stat-card";
-    card.style.borderColor = meta.accent;
+    card.dataset.category = item.group; // CSS 通过 data-category 控制颜色
 
     const title = document.createElement("h3");
     title.textContent = meta.label;
-    title.style.color = meta.accent;
 
     const duration = document.createElement("p");
     duration.textContent = formatDuration(item.duration_sec);
 
     const count = document.createElement("p");
     count.className = "muted";
+    count.style.fontSize = "12px";
+    count.style.marginTop = "4px";
     count.textContent = `${item.session_count} 个会话`;
 
     card.append(title, duration, count);
