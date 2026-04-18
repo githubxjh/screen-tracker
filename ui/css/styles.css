@@ -175,7 +175,7 @@ p, h1, h2, h3 {
   transition: var(--transition);
 }
 
-.nav-item:hover:not(:disabled) {
+.nav-item:hover:not(:disabled):not([data-disabled="true"]) {
   background: var(--bg-muted);
   color: var(--text-primary);
 }
@@ -186,7 +186,8 @@ p, h1, h2, h3 {
   font-weight: 600;
 }
 
-.nav-item:disabled {
+.nav-item:disabled,
+.nav-item[data-disabled="true"] {
   cursor: not-allowed;
   opacity: 0.45;
 }

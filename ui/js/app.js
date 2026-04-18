@@ -71,6 +71,7 @@ function bindDom() {
     labelInput: document.querySelector("#labelInput"),
     reasonInput: document.querySelector("#reasonInput"),
     clearTokenButton: document.querySelector("#clearTokenButton"),
+    mockNavItems: document.querySelectorAll(".mock-nav-item"),
   });
 }
 
@@ -124,6 +125,13 @@ function bindEvents() {
     event.preventDefault();
     await submitCorrection();
   });
+
+  for (const mockItem of dom.mockNavItems) {
+    mockItem.addEventListener("click", () => {
+      showBanner("该功能正在开发中，敬请期待！", "info");
+      setTimeout(() => hideBanner(), 3000);
+    });
+  }
 }
 
 function populateCategoryOptions() {
@@ -201,7 +209,15 @@ async function loadDayData(preferredSessionId = "") {
       api.getStats(range),
     ]);
 
-    state.sessions = sessionsPayload.items || [];
+    // API 可能因多个标签返回重复的 session_id，前端去重
+    const uniqueMap = new Map();
+    for (const session of sessionsPayload.items || []) {
+      if (!uniqueMap.has(session.session_id)) {
+        uniqueMap.set(session.session_id, session);
+      }
+    }
+    
+    state.sessions = Array.from(uniqueMap.values());
     state.stats = statsPayload.items || [];
     renderOverview();
     renderStats();
