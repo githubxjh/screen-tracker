@@ -40,6 +40,11 @@
   - `ui/`：新增 `index.html`、`js/api.js`、`js/app.js`、`js/timeline.js`、`js/utils.js`、`css/styles.css`
   - `src/mcp_server.py`：Flask 托管 `ui/` 目录；`get_session_detail` 改为按 `session_id` 直查，并返回 `window_title` / `raw_event_ids`
   - `tests/test_mcp_api.py`：新增 UI 托管与 richer detail 用例；`tests/ui/run-tests.js` 覆盖前端 API 与时间线纯逻辑
+- `已实现（2026-04-19）` get_stats group_by 多维度聚合：
+  - `src/storage.py`：`get_stats()` 新增 `group_by`（category/day/app）和 `top_n` 参数
+  - `src/mcp_server.py`：`/mcp/stats` 透传 `group_by` 和 `top_n`
+  - `ui/`：侧边栏「统计」页面激活，显示 7/30 天跨天数据表格（按日期、按应用、按类别）
+  - `tests/test_storage.py`：6 个新增测试用例覆盖 group_by/top_n/标签修正一致性
 
 ## 最近验证（2026-04-11）
 

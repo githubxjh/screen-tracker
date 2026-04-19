@@ -1,0 +1,57 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Run Daemon",
+            "type": "shell",
+            "command": "D:\\anaconda\\envs\\screen-tracker\\python.exe",
+            "args": [
+                "src/daemon.py",
+                "--cycle",
+                "5"
+            ],
+            "presentation": {
+                "group": "screen-tracker",
+                "reveal": "always",
+                "panel": "shared"
+            },
+            "isBackground": true,
+            "problemMatcher": []
+        },
+        {
+            "label": "Run MCP Server",
+            "type": "shell",
+            "command": "D:\\anaconda\\envs\\screen-tracker\\python.exe",
+            "args": [
+                "src/mcp_server.py"
+            ],
+            "presentation": {
+                "group": "screen-tracker",
+                "reveal": "always",
+                "panel": "shared"
+            },
+            "isBackground": true,
+            "problemMatcher": []
+        },
+        {
+            "label": "Start Today Tracking (VS Code integrated)",
+            "dependsOn": [
+                "Run Daemon",
+                "Run MCP Server"
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": [],
+            "detail": "在 VS Code 集成终端内启动 Daemon 和 MCP Server"
+        },
+        {
+            "label": "Start Today Tracking (Pop-up CMD)",
+            "type": "shell",
+            "command": ".\\scripts\\start_today_tracking.cmd",
+            "problemMatcher": [],
+            "detail": "弹窗运行 Daemon 和 MCP Server，相当于双击脚本"
+        }
+    ]
+}

@@ -37,7 +37,7 @@ def cmd_stats(db: Database, args):
     start    = f"{date_str}T00:00:00"
     end      = f"{date_str}T23:59:59"
 
-    rows = db.get_stats(start=start, end=end)
+    rows = db.get_stats(start=start, end=end, group_by=args.group_by)
 
     print("=" * 50)
     print(f"  时间统计 — {date_str}")
@@ -112,6 +112,8 @@ def main():
 
     p_stats = sub.add_parser("stats", help="时间统计")
     p_stats.add_argument("--date", default=None, help="日期 YYYY-MM-DD（默认今日）")
+    p_stats.add_argument("--group-by", default="category", choices=["category", "day", "app"],
+                         help="聚合维度（默认 category）")
 
     p_ses = sub.add_parser("sessions", help="会话列表")
     p_ses.add_argument("--date",         default=None)

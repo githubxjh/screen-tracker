@@ -261,13 +261,26 @@ def get_stats():
     tr   = body.get("time_range", {})
     start = tr.get("start")
     end   = tr.get("end")
+    group_by = body.get("group_by", "category")
+    top_n = body.get("top_n")
 
     if start and end and start > end:
         return error_resp("INVALID_TIME_RANGE", "start must be before end")
 
+    if group_by not in ("category", "day", "app"):
+        return error_resp("INVALID_ARGUMENT", "group_by must be 'category', 'day', or 'app'")
+
+    if top_n is not None:
+        try:
+            top_n = int(top_n)
+            if top_n < 1:
+                raise ValueError
+        except (ValueError, TypeError):
+            return error_resp("INVALID_ARGUMENT", "top_n must be a positive integer")
+
     try:
         with Database() as db:
-            rows = db.get_stats(start=start, end=end)
+            rows = db.get_stats(start=start, end=end, group_by=group_by, top_n=top_n)
     except Exception as e:
         return error_resp("BACKEND_UNAVAILABLE", str(e), retryable=True, status=503)
 

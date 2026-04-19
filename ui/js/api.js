@@ -77,11 +77,13 @@ export class ScreenTrackerApi {
     });
   }
 
-  async getStats(timeRange) {
-    return this.request("/mcp/stats", {
-      method: "POST",
-      body: { time_range: { start: timeRange.start, end: timeRange.end } },
-    });
+  async getStats(timeRange, { groupBy = "category", topN = null } = {}) {
+    const body = {
+      time_range: { start: timeRange.start, end: timeRange.end },
+      group_by: groupBy,
+    };
+    if (topN) body.top_n = topN;
+    return this.request("/mcp/stats", { method: "POST", body });
   }
 
   async getSessionDetail(sessionId) {

@@ -33,6 +33,8 @@ const state = {
   searchQuery: "",
   filterCategory: "",
   mediumSegmentStrategy: DEFAULT_MEDIUM_SEGMENT_STRATEGY,
+  activeView: "today",
+  statsRangeDays: 7,
 };
 
 const dom = {};
@@ -50,6 +52,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
 function bindDom() {
   Object.assign(dom, {
+    navToday: document.querySelector(".nav-item.is-active"),
+    navStats: document.querySelector("#navStats"),
+    statsView: document.querySelector("#statsView"),
+    statsRange7: document.querySelector("#statsRange7"),
+    statsRange30: document.querySelector("#statsRange30"),
+    statsByDayTable: document.querySelector("#statsByDayTable"),
+    statsByAppTable: document.querySelector("#statsByAppTable"),
+    statsByCategoryTable: document.querySelector("#statsByCategoryTable"),
     pageTitle: document.querySelector("#pageTitle"),
     pageSubtitle: document.querySelector("#pageSubtitle"),
     comparisonBadge: document.querySelector("#comparisonBadge"),
@@ -145,6 +155,36 @@ function bindEvents() {
     event.preventDefault();
     await submitCorrection();
   });
+
+  // ── 导航切换：今日 vs 统计 ──
+  dom.navToday = document.querySelector(".nav-item.is-active") || dom.navToday;
+  if (dom.navStats) {
+    dom.navStats.addEventListener("click", () => switchView("stats"));
+  }
+
+  // 给「今日」按钮加一个 ID 或直接绑定，确保切回
+  const todayNav = document.querySelector(".nav .nav-item:first-child");
+  if (todayNav) {
+    todayNav.addEventListener("click", () => switchView("today"));
+  }
+
+  // ── 统计页面的 7/30 天切换 ──
+  if (dom.statsRange7) {
+    dom.statsRange7.addEventListener("click", () => {
+      state.statsRangeDays = 7;
+      dom.statsRange7.classList.add("is-active");
+      dom.statsRange30.classList.remove("is-active");
+      loadStatsView();
+    });
+  }
+  if (dom.statsRange30) {
+    dom.statsRange30.addEventListener("click", () => {
+      state.statsRangeDays = 30;
+      dom.statsRange30.classList.add("is-active");
+      dom.statsRange7.classList.remove("is-active");
+      loadStatsView();
+    });
+  }
 
   for (const mockItem of dom.mockNavItems) {
     mockItem.addEventListener("click", () => {
@@ -676,3 +716,103 @@ function getErrorMessage(error) {
   }
   return "发生了未知错误，请稍后重试。";
 }
+
+// ── 视图切换 ──
+
+function switchView(view) {
+  state.activeView = view;
+
+  // 更新导航高亮
+  document.querySelectorAll(".nav .nav-item").forEach(btn => btn.classList.remove("is-active"));
+  if (view === "stats" && dom.navStats) {
+    dom.navStats.classList.add("is-active");
+  } else {
+    const todayNav = document.querySelector(".nav .nav-item:first-child");
+    if (todayNav) todayNav.classList.add("is-active");
+  }
+
+  // 切换面板可见性
+  // "today" 视图包含：topbar, hero, timeline panel, stats-grid panel, content-grid
+  // "stats" 视图包含：statsView
+  const todayPanels = document.querySelectorAll(".content > .topbar, .content > .hero, .content > .panel:not(#statsView), .content > .content-grid, .content > .notice");
+  const statsPanel = dom.statsView;
+
+  if (view === "stats") {
+    todayPanels.forEach(el => el.classList.add("hidden"));
+    if (statsPanel) statsPanel.classList.remove("hidden");
+    loadStatsView();
+  } else {
+    todayPanels.forEach(el => el.classList.remove("hidden"));
+    if (statsPanel) statsPanel.classList.add("hidden");
+  }
+}
+
+async function loadStatsView() {
+  const days = state.statsRangeDays;
+  const end = new Date();
+  const start = new Date();
+  start.setDate(start.getDate() - days + 1);
+
+  const range = {
+    start: `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, "0")}-${String(start.getDate()).padStart(2, "0")}T00:00:00`,
+    end: `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, "0")}-${String(end.getDate()).padStart(2, "0")}T23:59:59`,
+  };
+
+  try {
+    const [byDay, byApp, byCat] = await Promise.all([
+      api.getStats(range, { groupBy: "day" }),
+      api.getStats(range, { groupBy: "app", topN: 10 }),
+      api.getStats(range, { groupBy: "category" }),
+    ]);
+
+    renderStatsTable(dom.statsByDayTable, byDay.items || [], "day");
+    renderStatsTable(dom.statsByAppTable, byApp.items || [], "app");
+    renderStatsTable(dom.statsByCategoryTable, byCat.items || [], "category");
+  } catch (error) {
+    showBanner(getErrorMessage(error), "error");
+  }
+}
+
+function renderStatsTable(tableEl, items, type) {
+  if (!tableEl) return;
+  const tbody = tableEl.querySelector("tbody");
+  tbody.innerHTML = "";
+
+  if (!items.length) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 3;
+    td.textContent = "暂无数据";
+    td.style.textAlign = "center";
+    td.style.color = "#9ca3af";
+    tr.append(td);
+    tbody.append(tr);
+    return;
+  }
+
+  // 按日期排序（day 模式按日期正序）
+  if (type === "day") {
+    items.sort((a, b) => (a.group > b.group ? 1 : -1));
+  }
+
+  for (const item of items) {
+    const tr = document.createElement("tr");
+
+    const tdGroup = document.createElement("td");
+    if (type === "category") {
+      tdGroup.textContent = getCategoryMeta(item.group).label;
+    } else {
+      tdGroup.textContent = item.group || "未知";
+    }
+
+    const tdDuration = document.createElement("td");
+    tdDuration.textContent = formatDuration(item.duration_sec);
+
+    const tdCount = document.createElement("td");
+    tdCount.textContent = `${item.session_count} 个`;
+
+    tr.append(tdGroup, tdDuration, tdCount);
+    tbody.append(tr);
+  }
+}
+

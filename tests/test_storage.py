@@ -232,3 +232,115 @@ class TestApplyLabelCorrection:
         assert labels[0]["is_active"] == 1
         assert len(interventions) == 1
         assert interventions[0]["intervention_id"] == existing_intervention["intervention_id"]
+
+class TestGetStatsGroupBy:
+    """get_stats group_by 参数扩展测试"""
+
+    def _seed_multi_day(self, db: Database):
+        """构造跨天测试数据：3 天、2 个类别、2 个应用"""
+        sessions = [
+            {**make_session("ses_day1_001"),
+             "started_at": "2026-04-10T10:00:00", "ended_at": "2026-04-10T11:00:00",
+             "duration_sec": 3600, "apps": ["Code.exe", "Terminal.exe"]},
+            {**make_session("ses_day1_002"),
+             "started_at": "2026-04-10T14:00:00", "ended_at": "2026-04-10T15:00:00",
+             "duration_sec": 3600, "apps": ["Chrome.exe"]},
+            {**make_session("ses_day2_001"),
+             "started_at": "2026-04-11T09:00:00", "ended_at": "2026-04-11T10:30:00",
+             "duration_sec": 5400, "apps": ["Code.exe"]},
+            {**make_session("ses_day3_001"),
+             "started_at": "2026-04-12T16:00:00", "ended_at": "2026-04-12T17:00:00",
+             "duration_sec": 3600, "apps": ["Chrome.exe"]},
+        ]
+        labels = [
+            make_label("ses_day1_001", label_id="lab_d1_1", category_id="code_development"),
+            make_label("ses_day1_002", label_id="lab_d1_2", category_id="browser"),
+            make_label("ses_day2_001", label_id="lab_d2_1", category_id="code_development"),
+            make_label("ses_day3_001", label_id="lab_d3_1", category_id="browser"),
+        ]
+        for s in sessions:
+            db.insert_session(s)
+        for l in labels:
+            db.insert_label(l)
+
+    def test_group_by_category_default(self, db: Database):
+        """默认 group_by='category' 保持向后兼容"""
+        self._seed_multi_day(db)
+        rows = db.get_stats(start="2026-04-10T00:00:00", end="2026-04-12T23:59:59")
+        groups = {r["category"]: r for r in rows}
+        assert "code_development" in groups
+        assert "browser" in groups
+        assert groups["code_development"]["session_count"] == 2
+        assert groups["code_development"]["total_sec"] == 9000  # 3600 + 5400
+
+    def test_group_by_day(self, db: Database):
+        """group_by='day' 返回 YYYY-MM-DD 格式"""
+        self._seed_multi_day(db)
+        rows = db.get_stats(
+            start="2026-04-10T00:00:00", end="2026-04-12T23:59:59",
+            group_by="day",
+        )
+        groups = {r["category"]: r for r in rows}
+        assert "2026-04-10" in groups
+        assert "2026-04-11" in groups
+        assert "2026-04-12" in groups
+        assert groups["2026-04-10"]["session_count"] == 2
+        assert groups["2026-04-10"]["total_sec"] == 7200  # 3600 + 3600
+        # 无数据的日期 (如 4月9日) 不出现
+        assert "2026-04-09" not in groups
+
+    def test_group_by_app(self, db: Database):
+        """group_by='app' 取 apps_json 第一个元素"""
+        self._seed_multi_day(db)
+        rows = db.get_stats(
+            start="2026-04-10T00:00:00", end="2026-04-12T23:59:59",
+            group_by="app",
+        )
+        groups = {r["category"]: r for r in rows}
+        assert "Code.exe" in groups
+        assert "Chrome.exe" in groups
+        # ses_day1_001 的 apps 是 ["Code.exe", "Terminal.exe"]，只取第一个
+        assert groups["Code.exe"]["session_count"] == 2  # ses_day1_001 + ses_day2_001
+        assert groups["Chrome.exe"]["session_count"] == 2  # ses_day1_002 + ses_day3_001
+
+    def test_top_n_with_other(self, db: Database):
+        """top_n 限制返回条数，超出部分归为 _other"""
+        self._seed_multi_day(db)
+        rows = db.get_stats(
+            start="2026-04-10T00:00:00", end="2026-04-12T23:59:59",
+            group_by="category", top_n=1,
+        )
+        assert len(rows) == 2  # top 1 + _other
+        assert rows[-1]["category"] == "_other"
+
+    def test_label_correction_reflected_in_stats(self, db: Database):
+        """标签修正后跨日聚合应反映最新活动标签"""
+        self._seed_multi_day(db)
+        # 修正 ses_day1_002 从 browser → code_development
+        new_label = make_label(
+            "ses_day1_002", label_id="lab_d1_2_corrected",
+            category_id="code_development", corrected=True, corrected_from="lab_d1_2",
+        )
+        intervention = make_intervention(
+            "ses_day1_002", intervention_id="int_test_correction",
+        )
+        db.apply_label_correction(
+            session_id="ses_day1_002",
+            new_label=new_label,
+            intervention=intervention,
+            actor="user",
+        )
+        rows = db.get_stats(start="2026-04-10T00:00:00", end="2026-04-12T23:59:59")
+        groups = {r["category"]: r for r in rows}
+        # 修正后 code_development 应多了一个 session
+        assert groups["code_development"]["session_count"] == 3
+        assert groups["browser"]["session_count"] == 1
+
+    def test_session_without_label(self, db: Database):
+        """无标签 session 归入 unknown"""
+        session = make_session("ses_no_label")
+        db.insert_session(session)
+        rows = db.get_stats(start="2026-04-11T00:00:00", end="2026-04-11T23:59:59")
+        groups = {r["category"]: r for r in rows}
+        assert "unknown" in groups
+        assert groups["unknown"]["session_count"] == 1

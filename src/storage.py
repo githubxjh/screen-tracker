@@ -123,6 +123,8 @@ CREATE INDEX IF NOT EXISTS idx_interventions_session
     ON interventions(session_id);
 CREATE INDEX IF NOT EXISTS idx_interventions_type
     ON interventions(intervention_type);
+CREATE INDEX IF NOT EXISTS idx_labels_session_active
+    ON semantic_labels(session_id, is_active);
 """
 
 
@@ -415,9 +417,19 @@ class Database:
             items.append(item)
         return items
 
-    def get_stats(self, start: Optional[str] = None, end: Optional[str] = None) -> List[Dict]:
+    def get_stats(
+        self,
+        start: Optional[str] = None,
+        end: Optional[str] = None,
+        group_by: str = "category",
+        top_n: Optional[int] = None,
+    ) -> List[Dict]:
         """
-        按 category 聚合统计（对应规格书接口 §6.3 get_stats）
+        按 category/day/app 聚合统计（对应规格书接口 §6.3 get_stats）
+        - group_by='category': 按主类聚合（默认，即当前行为）
+        - group_by='day':      按日期聚合，group 字段格式 YYYY-MM-DD
+        - group_by='app':      按主应用聚合，取 apps_json 第一个元素
+        - top_n: 若指定，只返回前 N 条，其余合并为 _other
         """
         conditions = []
         params: list = []
@@ -430,20 +442,40 @@ class Database:
 
         where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
 
+        if group_by == "day":
+            group_expr = "date(s.started_at)"
+        elif group_by == "app":
+            group_expr = "COALESCE(json_extract(s.apps_json, '$[0]'), 'unknown')"
+        else:
+            group_expr = "COALESCE(l.category_id, 'unknown')"
+
+        # category 模式需要 JOIN semantic_labels，其他模式也 JOIN 以保持一致
         sql = f"""
             SELECT
-                COALESCE(l.category_id, 'unknown') AS category,
-                COUNT(s.session_id)                 AS session_count,
-                SUM(s.duration_sec)                 AS total_sec
+                {group_expr} AS group_key,
+                COUNT(DISTINCT s.session_id) AS session_count,
+                SUM(s.duration_sec) AS total_sec
             FROM behavior_sessions s
             LEFT JOIN semantic_labels l
                 ON l.session_id = s.session_id AND l.is_active = 1
             {where}
-            GROUP BY category
+            GROUP BY group_key
             ORDER BY total_sec DESC
         """
         rows = self.conn.execute(sql, params).fetchall()
-        return [dict(r) for r in rows]
+        items = [{"category": r["group_key"], "total_sec": r["total_sec"] or 0, "session_count": r["session_count"]} for r in rows]
+
+        if top_n and len(items) > top_n:
+            top_items = items[:top_n]
+            rest = items[top_n:]
+            other = {
+                "category": "_other",
+                "total_sec": sum(r["total_sec"] for r in rest),
+                "session_count": sum(r["session_count"] for r in rest),
+            }
+            items = top_items + [other]
+
+        return items
 
     def last_event_seq(self, date_str: str) -> int:
         """返回当天已存储的最大事件序号（用于 event_id 续接）"""
