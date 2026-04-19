@@ -1,5 +1,10 @@
-import { ApiError, ScreenTrackerApi } from "./api.js";
-import { renderTimeline } from "./timeline.js";
+import { ApiError, createScreenTrackerApi, resolveRuntimeMode } from "./api.js";
+import { SHORT_SESSION_DEMO_DATE_KEY } from "./demo-short-sessions.js";
+import {
+  DEFAULT_MEDIUM_SEGMENT_STRATEGY,
+  MEDIUM_SEGMENT_STRATEGY_OPTIONS,
+  renderTimeline,
+} from "./timeline.js";
 import {
   CATEGORY_OPTIONS,
   formatDayHeading,
@@ -15,16 +20,19 @@ import {
   sumDurations,
 } from "./utils.js";
 
-const api = new ScreenTrackerApi();
+const runtimeMode = resolveRuntimeMode();
+const api = createScreenTrackerApi({ locationLike: globalThis.location });
 
 const state = {
-  dateKey: getDayRange(new Date()).dateKey,
+  runtimeMode,
+  dateKey: runtimeMode.isDemo ? SHORT_SESSION_DEMO_DATE_KEY : getDayRange(new Date()).dateKey,
   sessions: [],
   stats: [],
   selectedSessionId: "",
   selectedDetail: null,
   searchQuery: "",
   filterCategory: "",
+  mediumSegmentStrategy: DEFAULT_MEDIUM_SEGMENT_STRATEGY,
 };
 
 const dom = {};
@@ -33,6 +41,8 @@ document.addEventListener("DOMContentLoaded", () => {
   bindDom();
   populateCategoryOptions();
   bindEvents();
+  applyTimelineStrategyState();
+  applyComparisonBadge();
   renderDateHeader();
   applyModeNotice();
   refreshDashboard();
@@ -42,6 +52,7 @@ function bindDom() {
   Object.assign(dom, {
     pageTitle: document.querySelector("#pageTitle"),
     pageSubtitle: document.querySelector("#pageSubtitle"),
+    comparisonBadge: document.querySelector("#comparisonBadge"),
     prevDayButton: document.querySelector("#prevDayButton"),
     nextDayButton: document.querySelector("#nextDayButton"),
     todayButton: document.querySelector("#todayButton"),
@@ -66,6 +77,7 @@ function bindDom() {
     detailInterventions: document.querySelector("#detailInterventions"),
     feedbackBanner: document.querySelector("#feedbackBanner"),
     modeNotice: document.querySelector("#modeNotice"),
+    timelineStrategyHint: document.querySelector("#timelineStrategyHint"),
     openCorrectionButton: document.querySelector("#openCorrectionButton"),
     correctionModal: document.querySelector("#correctionModal"),
     closeCorrectionButton: document.querySelector("#closeCorrectionButton"),
@@ -77,31 +89,34 @@ function bindDom() {
     mockNavItems: document.querySelectorAll(".mock-nav-item"),
     searchInput: document.querySelector("#searchInput"),
     filterSelect: document.querySelector("#filterSelect"),
+    timelineStrategyButtons: document.querySelectorAll("[data-medium-strategy]"),
   });
 }
 
 function bindEvents() {
-  dom.prevDayButton.addEventListener("click", () => {
-    state.dateKey = shiftDate(state.dateKey, -1);
-    refreshDashboard();
-  });
+  if (!state.runtimeMode.isDemo) {
+    dom.prevDayButton.addEventListener("click", () => {
+      state.dateKey = shiftDate(state.dateKey, -1);
+      refreshDashboard();
+    });
 
-  dom.nextDayButton.addEventListener("click", () => {
-    state.dateKey = shiftDate(state.dateKey, 1);
-    refreshDashboard();
-  });
+    dom.nextDayButton.addEventListener("click", () => {
+      state.dateKey = shiftDate(state.dateKey, 1);
+      refreshDashboard();
+    });
 
-  dom.todayButton.addEventListener("click", () => {
-    state.dateKey = getDayRange(new Date()).dateKey;
-    refreshDashboard();
-  });
+    dom.todayButton.addEventListener("click", () => {
+      state.dateKey = getDayRange(new Date()).dateKey;
+      refreshDashboard();
+    });
+  }
 
   dom.refreshButton.addEventListener("click", () => {
     refreshDashboard({ keepSelection: state.selectedSessionId });
   });
 
   dom.openCorrectionButton.addEventListener("click", () => {
-    if (state.selectedDetail) {
+    if (state.selectedDetail && !state.runtimeMode.isDemo) {
       openCorrectionModal();
     }
   });
@@ -147,10 +162,22 @@ function bindEvents() {
     state.filterCategory = e.target.value;
     applyFilters();
   });
+
+  for (const button of dom.timelineStrategyButtons) {
+    button.addEventListener("click", () => {
+      const nextStrategy = button.dataset.mediumStrategy || DEFAULT_MEDIUM_SEGMENT_STRATEGY;
+      if (nextStrategy === state.mediumSegmentStrategy) {
+        return;
+      }
+      state.mediumSegmentStrategy = nextStrategy;
+      applyTimelineStrategyState();
+      applyFilters();
+    });
+  }
 }
 
 function applyFilters() {
-  const filteredSessions = state.sessions.filter(session => {
+  const filteredSessions = state.sessions.filter((session) => {
     if (state.filterCategory && session.category !== state.filterCategory) {
       return false;
     }
@@ -167,17 +194,40 @@ function applyFilters() {
   });
 
   renderSessionList(filteredSessions);
-  
+
   const range = getDayRange(state.dateKey);
   renderTimeline(dom.timelineRoot, filteredSessions, range, {
     selectedSessionId: state.selectedSessionId,
     onSelect: handleSessionSelect,
+    mediumSegmentStrategy: state.mediumSegmentStrategy,
   });
+}
+
+function getActiveTimelineStrategy() {
+  return MEDIUM_SEGMENT_STRATEGY_OPTIONS.find((option) => option.id === state.mediumSegmentStrategy)
+    || MEDIUM_SEGMENT_STRATEGY_OPTIONS[0];
+}
+
+function applyTimelineStrategyState() {
+  const activeStrategy = getActiveTimelineStrategy();
+
+  if (dom.timelineStrategyHint) {
+    dom.timelineStrategyHint.textContent = activeStrategy.description;
+  }
+
+  for (const button of dom.timelineStrategyButtons) {
+    const isActive = button.dataset.mediumStrategy === activeStrategy.id;
+    button.classList.toggle("is-active", isActive);
+    button.setAttribute("aria-pressed", String(isActive));
+  }
 }
 
 function populateCategoryOptions() {
   dom.categorySelect.innerHTML = "";
-  if (dom.filterSelect) dom.filterSelect.innerHTML = '<option value="">全部类别</option>';
+  if (dom.filterSelect) {
+    dom.filterSelect.innerHTML = '<option value="">全部类别</option>';
+  }
+
   for (const option of CATEGORY_OPTIONS) {
     const element = document.createElement("option");
     element.value = option.id;
@@ -193,10 +243,33 @@ function populateCategoryOptions() {
   }
 }
 
+function applyComparisonBadge() {
+  const parts = [];
+  const comparisonLabel = document.body.dataset.comparisonLabel || "";
+
+  if (comparisonLabel) {
+    parts.push(comparisonLabel);
+  }
+  if (state.runtimeMode.isDemo) {
+    parts.push("演示数据");
+  }
+
+  if (!parts.length) {
+    dom.comparisonBadge.classList.add("hidden");
+    dom.comparisonBadge.textContent = "";
+    return;
+  }
+
+  dom.comparisonBadge.textContent = parts.join(" · ");
+  dom.comparisonBadge.classList.remove("hidden");
+}
+
 function renderDateHeader() {
   dom.pageTitle.textContent = formatDayHeading(state.dateKey);
-  dom.pageSubtitle.textContent = `${formatDaySubtitle(state.dateKey)} · ${isToday(state.dateKey) ? "今日行为时间线" : "历史行为回顾"}`;
-  dom.todayButton.disabled = isToday(state.dateKey);
+  dom.pageSubtitle.textContent = state.runtimeMode.isDemo
+    ? `${formatDaySubtitle(state.dateKey)} · 固定演示日`
+    : `${formatDaySubtitle(state.dateKey)} · ${isToday(state.dateKey) ? "今日行为时间线" : "历史行为回顾"}`;
+  dom.todayButton.disabled = state.runtimeMode.isDemo || isToday(state.dateKey);
 }
 
 function applyModeNotice() {
@@ -204,12 +277,21 @@ function applyModeNotice() {
     showModeNotice("当前页面是通过 file:// 打开的。由于后端未启用 CORS，请改用 http://127.0.0.1:5000/ui/index.html 访问。");
     return;
   }
-  dom.modeNotice.classList.add("hidden");
+  if (state.runtimeMode.isDemo) {
+    showModeNotice("当前正在查看短会话演示数据，日期固定为 2026-04-11，适合并排比较三种时间线方案。");
+    return;
+  }
+  hideModeNotice();
 }
 
 function showModeNotice(message) {
   dom.modeNotice.textContent = message;
   dom.modeNotice.className = "notice is-info";
+}
+
+function hideModeNotice() {
+  dom.modeNotice.className = "notice hidden";
+  dom.modeNotice.textContent = "";
 }
 
 function showBanner(message, tone = "info") {
@@ -224,13 +306,16 @@ function hideBanner() {
 
 function setLoading(loading) {
   dom.refreshButton.disabled = loading;
-  dom.prevDayButton.disabled = loading;
-  dom.nextDayButton.disabled = loading;
-  dom.todayButton.disabled = loading || isToday(state.dateKey);
-  dom.openCorrectionButton.disabled = loading || !state.selectedDetail;
+  dom.prevDayButton.disabled = loading || state.runtimeMode.isDemo;
+  dom.nextDayButton.disabled = loading || state.runtimeMode.isDemo;
+  dom.todayButton.disabled = loading || state.runtimeMode.isDemo || isToday(state.dateKey);
+  dom.openCorrectionButton.disabled = loading || !state.selectedDetail || state.runtimeMode.isDemo;
 }
 
 async function refreshDashboard({ keepSelection = state.selectedSessionId } = {}) {
+  if (state.runtimeMode.isDemo) {
+    state.dateKey = SHORT_SESSION_DEMO_DATE_KEY;
+  }
   renderDateHeader();
   hideBanner();
   await refreshHealth();
@@ -240,7 +325,12 @@ async function refreshDashboard({ keepSelection = state.selectedSessionId } = {}
 async function refreshHealth() {
   try {
     await api.health();
-    dom.healthStatus.textContent = `后端在线`;
+    if (state.runtimeMode.isDemo) {
+      dom.healthStatus.textContent = "演示模式";
+      dom.healthStatus.className = "status-pill is-demo";
+      return;
+    }
+    dom.healthStatus.textContent = "后端在线";
     dom.healthStatus.className = "status-pill is-online";
   } catch {
     dom.healthStatus.textContent = "后端未连接";
@@ -258,27 +348,25 @@ async function loadDayData(preferredSessionId = "") {
       api.getStats(range),
     ]);
 
-    // API 可能因多个标签返回重复的 session_id，前端去重
     const uniqueMap = new Map();
     for (const session of sessionsPayload.items || []) {
       if (!uniqueMap.has(session.session_id)) {
         uniqueMap.set(session.session_id, session);
       }
     }
-    
+
     state.sessions = Array.from(uniqueMap.values());
     state.stats = statsPayload.items || [];
     renderOverview();
     renderStats();
 
-    // Reset filters on new day load
     state.searchQuery = "";
     state.filterCategory = "";
     dom.searchInput.value = "";
     dom.filterSelect.value = "";
 
     state.selectedSessionId = resolveSelectedSessionId(preferredSessionId);
-    applyFilters(); // This will call renderTimeline and renderSessionList
+    applyFilters();
 
     if (state.selectedSessionId) {
       await loadSessionDetail(state.selectedSessionId);
@@ -323,7 +411,7 @@ function renderStats() {
     const meta = getCategoryMeta(item.group);
     const card = document.createElement("article");
     card.className = "stat-card";
-    card.dataset.category = item.group; // CSS 通过 data-category 控制颜色
+    card.dataset.category = item.group;
 
     const title = document.createElement("h3");
     title.textContent = meta.label;
@@ -470,7 +558,7 @@ function renderDetail() {
 
   dom.detailEmpty.classList.add("hidden");
   dom.detailCard.classList.remove("hidden");
-  dom.openCorrectionButton.disabled = false;
+  dom.openCorrectionButton.disabled = state.runtimeMode.isDemo;
 
   dom.detailCategoryBadge.textContent = meta.label;
   dom.detailCategoryBadge.style.background = meta.soft;
@@ -534,6 +622,11 @@ function closeCorrectionModal() {
 }
 
 async function submitCorrection() {
+  if (state.runtimeMode.isDemo) {
+    showBanner("演示模式不支持写入标签修正。", "info");
+    return;
+  }
+
   if (!state.selectedSessionId) {
     return;
   }

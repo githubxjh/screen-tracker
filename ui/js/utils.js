@@ -345,6 +345,24 @@ export function normalizeDisplayLabel(labelName, categoryId) {
   return normalized;
 }
 
+export function getCompactDisplayLabel(labelName) {
+  const normalized = normalizeDisplayLabel(labelName, "unknown").trim();
+  if (!normalized) {
+    return CATEGORY_META.unknown.shortLabel;
+  }
+
+  if (/[\u3400-\u9fff]/.test(normalized)) {
+    return normalized.slice(0, 2);
+  }
+
+  const collapsed = normalized.replace(/[^A-Za-z0-9]/g, "");
+  if (collapsed) {
+    return collapsed.slice(0, 3).toUpperCase();
+  }
+
+  return normalized.slice(0, 2).toUpperCase();
+}
+
 export function getDisplayLabel(entity) {
   if (!entity) {
     return CATEGORY_META.unknown.label;

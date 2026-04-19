@@ -1,4 +1,14 @@
+import {
+  SHORT_SESSION_DEMO_DATE_KEY,
+  getShortSessionsDemoData,
+  isShortSessionsDemo,
+  isShortSessionsDemoRange,
+} from "./demo-short-sessions.js";
 import { TOKEN_STORAGE_KEY } from "./utils.js";
+
+function clonePayload(value) {
+  return JSON.parse(JSON.stringify(value));
+}
 
 export class ApiError extends Error {
   constructor(message, { code = "UNKNOWN_ERROR", status = 0, payload = null } = {}) {
@@ -18,6 +28,15 @@ export function resolveApiBaseUrl(locationLike = globalThis.location ?? {}) {
     return "http://127.0.0.1:5000";
   }
   return origin.replace(/\/+$/, "");
+}
+
+export function resolveRuntimeMode(locationLike = globalThis.location ?? {}) {
+  const demoId = isShortSessionsDemo(locationLike.search || "") ? "short-sessions" : "";
+  return {
+    isDemo: Boolean(demoId),
+    demoId,
+    demoDateKey: demoId ? SHORT_SESSION_DEMO_DATE_KEY : "",
+  };
 }
 
 export class ScreenTrackerApi {
@@ -141,4 +160,91 @@ export class ScreenTrackerApi {
 
     return payload;
   }
+}
+
+export class DemoScreenTrackerApi {
+  constructor({
+    demoData = getShortSessionsDemoData(),
+    storage = globalThis.localStorage ?? null,
+  } = {}) {
+    this.demoData = clonePayload(demoData);
+    this.storage = storage;
+  }
+
+  getToken() {
+    return this.storage?.getItem(TOKEN_STORAGE_KEY) || "";
+  }
+
+  setToken(token) {
+    const safeToken = String(token || "").trim();
+    if (safeToken && this.storage) {
+      this.storage.setItem(TOKEN_STORAGE_KEY, safeToken);
+    }
+    return safeToken;
+  }
+
+  clearToken() {
+    this.storage?.removeItem(TOKEN_STORAGE_KEY);
+  }
+
+  async health() {
+    return clonePayload(this.demoData.health);
+  }
+
+  async listSessions(timeRange) {
+    if (!isShortSessionsDemoRange(timeRange)) {
+      return { items: [], total: 0 };
+    }
+
+    return {
+      items: clonePayload(this.demoData.sessions),
+      total: this.demoData.sessions.length,
+    };
+  }
+
+  async getStats(timeRange) {
+    if (!isShortSessionsDemoRange(timeRange)) {
+      return { items: [], total: 0 };
+    }
+
+    return {
+      items: clonePayload(this.demoData.stats),
+      total: this.demoData.stats.length,
+    };
+  }
+
+  async getSessionDetail(sessionId) {
+    const detail = this.demoData.details?.[sessionId];
+    if (!detail) {
+      throw new ApiError("演示数据中不存在该会话。", {
+        code: "SESSION_NOT_FOUND",
+        status: 404,
+      });
+    }
+
+    return clonePayload(detail);
+  }
+
+  async updateSessionLabels() {
+    throw new ApiError("演示模式不支持写入标签修正。", {
+      code: "WRITE_DISABLED",
+      status: 403,
+    });
+  }
+}
+
+export function createScreenTrackerApi({
+  locationLike = globalThis.location ?? {},
+  ...options
+} = {}) {
+  const runtimeMode = resolveRuntimeMode(locationLike);
+
+  if (runtimeMode.isDemo) {
+    return new DemoScreenTrackerApi(options);
+  }
+
+  return new ScreenTrackerApi({
+    ...options,
+    baseUrl: options.baseUrl || resolveApiBaseUrl(locationLike),
+  });
 }

@@ -9,7 +9,7 @@
     <link rel="icon" href="data:;base64,iVBORw0KGgo=">
     <link rel="stylesheet" href="./css/styles.css" />
   </head>
-  <body>
+  <body data-timeline-variant="marker-lane">
     <div class="app-shell">
       <aside class="sidebar">
         <div class="brand">
@@ -43,6 +43,7 @@
             <p class="eyebrow">行为会话时间线</p>
             <h1 id="pageTitle">今日</h1>
             <p id="pageSubtitle" class="muted">正在加载…</p>
+            <div id="comparisonBadge" class="comparison-badge hidden"></div>
           </div>
 
           <div class="toolbar">
@@ -79,6 +80,17 @@
               <h2>今日活动分布</h2>
             </div>
             <p class="muted">按当天 24 小时时间轴映射</p>
+          </div>
+          <div class="timeline-strategy-panel">
+            <div class="timeline-strategy-copy">
+              <p class="timeline-strategy-title">中段标签显示方式</p>
+              <p id="timelineStrategyHint" class="timeline-strategy-hint">全文放不下就上移，主轨只保留完整标签。</p>
+            </div>
+            <div class="timeline-strategy-toggle" role="group" aria-label="中段标签策略">
+              <button class="timeline-strategy-button is-active" type="button" data-medium-strategy="lane">上方统一标签</button>
+              <button class="timeline-strategy-button" type="button" data-medium-strategy="compact">条内短标签</button>
+              <button class="timeline-strategy-button" type="button" data-medium-strategy="hybrid">混合均衡</button>
+            </div>
           </div>
           <div id="timelineRoot" class="timeline-root"></div>
         </section>

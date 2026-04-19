@@ -1,6 +1,14 @@
 {
   "files.autoSave": "afterDelay",
   "files.autoSaveDelay": 1000,
+  "git.repositoryScanIgnoredFolders": [
+    ".worktrees"
+  ],
+  "git.ignoredRepositories": [
+    ".worktrees/timeline-marker-lane",
+    ".worktrees/timeline-minwidth",
+    ".worktrees/timeline-tiered-density"
+  ],
   "python.defaultInterpreterPath": "D:\\anaconda\\envs\\screen-tracker\\python.exe",
   "python.terminal.activateEnvironment": true,
   "python.testing.pytestEnabled": true,
