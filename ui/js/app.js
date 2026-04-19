@@ -35,8 +35,44 @@ const state = {
   mediumSegmentStrategy: DEFAULT_MEDIUM_SEGMENT_STRATEGY,
   activeView: "today",
   statsRangeDays: 7,
+  reminderConfig: null,
+  pendingReminderLevel: "",
 };
 
+const REMINDER_LEVEL_META = {
+  loose: {
+    label: "宽松",
+    description: "尽量少打断，更适合先观察自己的真实节奏。",
+    accentClass: "is-loose",
+  },
+  standard: {
+    label: "标准",
+    description: "提醒频率与干扰度保持平衡，适合作为默认档位。",
+    accentClass: "is-standard",
+  },
+  strict: {
+    label: "严格",
+    description: "更主动地提醒偏航和长时间连续工作。",
+    accentClass: "is-strict",
+  },
+};
+
+const REMINDER_TYPE_META = {
+  drift_reminder: {
+    label: "娱乐偏航提醒",
+    hint: "达到阈值时会尝试发送系统 Toast。",
+  },
+  continue_tracking: {
+    label: "连续工作提醒",
+    hint: "只在 Dashboard 中显示，适合做回顾式提醒。",
+  },
+  project_assign_prompt: {
+    label: "项目归属提醒",
+    hint: "当前为预设保留项，待项目归属链路接通后生效。",
+  },
+};
+
+const VIEW_SCOPES = ["today", "stats", "settings"];
 const dom = {};
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -47,19 +83,28 @@ document.addEventListener("DOMContentLoaded", () => {
   applyComparisonBadge();
   renderDateHeader();
   applyModeNotice();
+  switchView(state.activeView);
   refreshDashboard();
+  setupReminderPolling();
 });
 
 function bindDom() {
   Object.assign(dom, {
-    navToday: document.querySelector(".nav-item.is-active"),
+    navToday: document.querySelector("#navToday"),
     navStats: document.querySelector("#navStats"),
+    navSettings: document.querySelector("#navSettings"),
     statsView: document.querySelector("#statsView"),
+    settingsView: document.querySelector("#settingsView"),
+    reminderArea: document.querySelector("#reminderArea"),
     statsRange7: document.querySelector("#statsRange7"),
     statsRange30: document.querySelector("#statsRange30"),
     statsByDayTable: document.querySelector("#statsByDayTable"),
     statsByAppTable: document.querySelector("#statsByAppTable"),
     statsByCategoryTable: document.querySelector("#statsByCategoryTable"),
+    reminderSettingsSummary: document.querySelector("#reminderSettingsSummary"),
+    reminderLevelCards: document.querySelector("#reminderLevelCards"),
+    reloadReminderSettingsButton: document.querySelector("#reloadReminderSettingsButton"),
+    saveReminderSettingsButton: document.querySelector("#saveReminderSettingsButton"),
     pageTitle: document.querySelector("#pageTitle"),
     pageSubtitle: document.querySelector("#pageSubtitle"),
     comparisonBadge: document.querySelector("#comparisonBadge"),
@@ -96,7 +141,6 @@ function bindDom() {
     labelInput: document.querySelector("#labelInput"),
     reasonInput: document.querySelector("#reasonInput"),
     clearTokenButton: document.querySelector("#clearTokenButton"),
-    mockNavItems: document.querySelectorAll(".mock-nav-item"),
     searchInput: document.querySelector("#searchInput"),
     filterSelect: document.querySelector("#filterSelect"),
     timelineStrategyButtons: document.querySelectorAll("[data-medium-strategy]"),
@@ -156,19 +200,16 @@ function bindEvents() {
     await submitCorrection();
   });
 
-  // ── 导航切换：今日 vs 统计 ──
-  dom.navToday = document.querySelector(".nav-item.is-active") || dom.navToday;
+  if (dom.navToday) {
+    dom.navToday.addEventListener("click", () => switchView("today"));
+  }
   if (dom.navStats) {
     dom.navStats.addEventListener("click", () => switchView("stats"));
   }
-
-  // 给「今日」按钮加一个 ID 或直接绑定，确保切回
-  const todayNav = document.querySelector(".nav .nav-item:first-child");
-  if (todayNav) {
-    todayNav.addEventListener("click", () => switchView("today"));
+  if (dom.navSettings) {
+    dom.navSettings.addEventListener("click", () => switchView("settings"));
   }
 
-  // ── 统计页面的 7/30 天切换 ──
   if (dom.statsRange7) {
     dom.statsRange7.addEventListener("click", () => {
       state.statsRangeDays = 7;
@@ -186,20 +227,24 @@ function bindEvents() {
     });
   }
 
-  for (const mockItem of dom.mockNavItems) {
-    mockItem.addEventListener("click", () => {
-      showBanner("该功能正在开发中，敬请期待！", "info");
-      setTimeout(() => hideBanner(), 3000);
+  if (dom.reloadReminderSettingsButton) {
+    dom.reloadReminderSettingsButton.addEventListener("click", () => {
+      loadReminderSettings({ force: true });
+    });
+  }
+  if (dom.saveReminderSettingsButton) {
+    dom.saveReminderSettingsButton.addEventListener("click", () => {
+      saveReminderSettings();
     });
   }
 
-  dom.searchInput.addEventListener("input", (e) => {
-    state.searchQuery = e.target.value.trim().toLowerCase();
+  dom.searchInput.addEventListener("input", (event) => {
+    state.searchQuery = event.target.value.trim().toLowerCase();
     applyFilters();
   });
 
-  dom.filterSelect.addEventListener("change", (e) => {
-    state.filterCategory = e.target.value;
+  dom.filterSelect.addEventListener("change", (event) => {
+    state.filterCategory = event.target.value;
     applyFilters();
   });
 
@@ -216,52 +261,6 @@ function bindEvents() {
   }
 }
 
-function applyFilters() {
-  const filteredSessions = state.sessions.filter((session) => {
-    if (state.filterCategory && session.category !== state.filterCategory) {
-      return false;
-    }
-    if (state.searchQuery) {
-      const q = state.searchQuery;
-      const labelMatch = getDisplayLabel(session).toLowerCase().includes(q);
-      const appMatch = (session.apps || []).some((appName) => {
-        const displayMeta = getAppDisplayMeta(appName);
-        return String(appName || "").toLowerCase().includes(q) || displayMeta.label.toLowerCase().includes(q);
-      });
-      return labelMatch || appMatch;
-    }
-    return true;
-  });
-
-  renderSessionList(filteredSessions);
-
-  const range = getDayRange(state.dateKey);
-  renderTimeline(dom.timelineRoot, filteredSessions, range, {
-    selectedSessionId: state.selectedSessionId,
-    onSelect: handleSessionSelect,
-    mediumSegmentStrategy: state.mediumSegmentStrategy,
-  });
-}
-
-function getActiveTimelineStrategy() {
-  return MEDIUM_SEGMENT_STRATEGY_OPTIONS.find((option) => option.id === state.mediumSegmentStrategy)
-    || MEDIUM_SEGMENT_STRATEGY_OPTIONS[0];
-}
-
-function applyTimelineStrategyState() {
-  const activeStrategy = getActiveTimelineStrategy();
-
-  if (dom.timelineStrategyHint) {
-    dom.timelineStrategyHint.textContent = activeStrategy.description;
-  }
-
-  for (const button of dom.timelineStrategyButtons) {
-    const isActive = button.dataset.mediumStrategy === activeStrategy.id;
-    button.classList.toggle("is-active", isActive);
-    button.setAttribute("aria-pressed", String(isActive));
-  }
-}
-
 function populateCategoryOptions() {
   dom.categorySelect.innerHTML = "";
   if (dom.filterSelect) {
@@ -275,10 +274,10 @@ function populateCategoryOptions() {
     dom.categorySelect.append(element);
 
     if (dom.filterSelect) {
-      const filterEl = document.createElement("option");
-      filterEl.value = option.id;
-      filterEl.textContent = option.label;
-      dom.filterSelect.append(filterEl);
+      const filterElement = document.createElement("option");
+      filterElement.value = option.id;
+      filterElement.textContent = option.label;
+      dom.filterSelect.append(filterElement);
     }
   }
 }
@@ -307,7 +306,7 @@ function applyComparisonBadge() {
 function renderDateHeader() {
   dom.pageTitle.textContent = formatDayHeading(state.dateKey);
   dom.pageSubtitle.textContent = state.runtimeMode.isDemo
-    ? `${formatDaySubtitle(state.dateKey)} · 固定演示日`
+    ? `${formatDaySubtitle(state.dateKey)} · 固定演示日期`
     : `${formatDaySubtitle(state.dateKey)} · ${isToday(state.dateKey) ? "今日行为时间线" : "历史行为回顾"}`;
   dom.todayButton.disabled = state.runtimeMode.isDemo || isToday(state.dateKey);
 }
@@ -318,7 +317,7 @@ function applyModeNotice() {
     return;
   }
   if (state.runtimeMode.isDemo) {
-    showModeNotice("当前正在查看短会话演示数据，日期固定为 2026-04-11，适合并排比较三种时间线方案。");
+    showModeNotice("当前正在查看短会话演示数据，日期固定为 2026-04-11，适合比较时间线展示策略。");
     return;
   }
   hideModeNotice();
@@ -352,6 +351,16 @@ function setLoading(loading) {
   dom.openCorrectionButton.disabled = loading || !state.selectedDetail || state.runtimeMode.isDemo;
 }
 
+function setReminderSettingsLoading(loading) {
+  if (dom.reloadReminderSettingsButton) {
+    dom.reloadReminderSettingsButton.disabled = loading;
+  }
+  if (dom.saveReminderSettingsButton) {
+    const unchanged = !state.reminderConfig || state.pendingReminderLevel === state.reminderConfig.active_level;
+    dom.saveReminderSettingsButton.disabled = loading || state.runtimeMode.isDemo || unchanged;
+  }
+}
+
 async function refreshDashboard({ keepSelection = state.selectedSessionId } = {}) {
   if (state.runtimeMode.isDemo) {
     state.dateKey = SHORT_SESSION_DEMO_DATE_KEY;
@@ -360,6 +369,9 @@ async function refreshDashboard({ keepSelection = state.selectedSessionId } = {}
   hideBanner();
   await refreshHealth();
   await loadDayData(keepSelection);
+  if (state.activeView === "today") {
+    await loadReminders();
+  }
 }
 
 async function refreshHealth() {
@@ -510,6 +522,34 @@ function renderAppList(container, apps = [], { compact = false } = {}) {
   }
 }
 
+function applyFilters() {
+  const filteredSessions = state.sessions.filter((session) => {
+    if (state.filterCategory && session.category !== state.filterCategory) {
+      return false;
+    }
+    if (state.searchQuery) {
+      const query = state.searchQuery;
+      const labelMatch = getDisplayLabel(session).toLowerCase().includes(query);
+      const appMatch = (session.apps || []).some((appName) => {
+        const displayMeta = getAppDisplayMeta(appName);
+        return String(appName || "").toLowerCase().includes(query)
+          || displayMeta.label.toLowerCase().includes(query);
+      });
+      return labelMatch || appMatch;
+    }
+    return true;
+  });
+
+  renderSessionList(filteredSessions);
+
+  const range = getDayRange(state.dateKey);
+  renderTimeline(dom.timelineRoot, filteredSessions, range, {
+    selectedSessionId: state.selectedSessionId,
+    onSelect: handleSessionSelect,
+    mediumSegmentStrategy: state.mediumSegmentStrategy,
+  });
+}
+
 function renderSessionList(sessionsToRender = state.sessions) {
   dom.sessionList.innerHTML = "";
 
@@ -560,6 +600,25 @@ function renderSessionList(sessionsToRender = state.sessions) {
     footer.append(time, duration);
     button.append(header, apps, footer);
     dom.sessionList.append(button);
+  }
+}
+
+function getActiveTimelineStrategy() {
+  return MEDIUM_SEGMENT_STRATEGY_OPTIONS.find((option) => option.id === state.mediumSegmentStrategy)
+    || MEDIUM_SEGMENT_STRATEGY_OPTIONS[0];
+}
+
+function applyTimelineStrategyState() {
+  const activeStrategy = getActiveTimelineStrategy();
+
+  if (dom.timelineStrategyHint) {
+    dom.timelineStrategyHint.textContent = activeStrategy.description;
+  }
+
+  for (const button of dom.timelineStrategyButtons) {
+    const isActive = button.dataset.mediumStrategy === activeStrategy.id;
+    button.classList.toggle("is-active", isActive);
+    button.setAttribute("aria-pressed", String(isActive));
   }
 }
 
@@ -661,6 +720,21 @@ function closeCorrectionModal() {
   dom.openCorrectionButton.focus();
 }
 
+async function ensureLocalToken(promptMessage, cancelMessage) {
+  let token = api.getToken();
+  if (token) {
+    return token;
+  }
+
+  token = window.prompt(promptMessage, "") || "";
+  token = api.setToken(token);
+  if (!token) {
+    showBanner(cancelMessage, "info");
+    return "";
+  }
+  return token;
+}
+
 async function submitCorrection() {
   if (state.runtimeMode.isDemo) {
     showBanner("演示模式不支持写入标签修正。", "info");
@@ -677,14 +751,12 @@ async function submitCorrection() {
     reason: dom.reasonInput.value.trim() || "用户手动修正",
   };
 
-  let token = api.getToken();
+  const token = await ensureLocalToken(
+    "请输入 data/.local_token 中的本地 Token，用于写入标签修正：",
+    "标签修正已取消：未提供本地 Token。",
+  );
   if (!token) {
-    token = window.prompt("请输入 data/.local_token 中的本地 Token，用于写入标签修正：", "") || "";
-    token = api.setToken(token);
-    if (!token) {
-      showBanner("标签修正已取消：未提供本地 Token。", "info");
-      return;
-    }
+    return;
   }
 
   try {
@@ -697,6 +769,229 @@ async function submitCorrection() {
       api.clearToken();
     }
     showBanner(getErrorMessage(error), "error");
+  }
+}
+
+function getReminderLevelMeta(levelName) {
+  return REMINDER_LEVEL_META[levelName] || {
+    label: levelName,
+    description: "未命名档位",
+    accentClass: "is-standard",
+  };
+}
+
+function getReminderTypeMeta(type) {
+  return REMINDER_TYPE_META[type] || {
+    label: type,
+    hint: "",
+  };
+}
+
+function formatReminderThreshold(reminderConfig) {
+  if (!reminderConfig?.enabled) {
+    return "已关闭";
+  }
+  return formatDuration(reminderConfig.threshold_sec || 0);
+}
+
+function renderReminderSettingsSummary() {
+  if (!dom.reminderSettingsSummary) {
+    return;
+  }
+  if (!state.reminderConfig) {
+    dom.reminderSettingsSummary.innerHTML = "";
+    dom.reminderSettingsSummary.append(createEmptyState("提醒配置尚未加载。"));
+    return;
+  }
+
+  const activeLevel = state.reminderConfig.active_level;
+  const pendingLevel = state.pendingReminderLevel || activeLevel;
+  const activeMeta = getReminderLevelMeta(activeLevel);
+  const pendingMeta = getReminderLevelMeta(pendingLevel);
+  const changed = activeLevel !== pendingLevel;
+
+  dom.reminderSettingsSummary.innerHTML = `
+    <p class="settings-note-title">当前已生效档位</p>
+    <div class="settings-level-pill ${activeMeta.accentClass}">${activeMeta.label}</div>
+    <p class="muted">${activeMeta.description}</p>
+    <div class="settings-summary-row">
+      <span>待保存选择</span>
+      <strong>${pendingMeta.label}</strong>
+    </div>
+    <div class="settings-summary-row">
+      <span>状态</span>
+      <strong>${changed ? "有未保存更改" : "已与后端同步"}</strong>
+    </div>
+  `;
+}
+
+function createReminderLevelCard(levelName, levelConfig) {
+  const meta = getReminderLevelMeta(levelName);
+  const isSelected = levelName === state.pendingReminderLevel;
+  const isActive = state.reminderConfig?.active_level === levelName;
+
+  const card = document.createElement("article");
+  card.className = `reminder-level-card ${meta.accentClass}`;
+  if (isSelected) {
+    card.classList.add("is-selected");
+  }
+
+  const header = document.createElement("div");
+  header.className = "reminder-level-card-header";
+
+  const titleWrap = document.createElement("div");
+
+  const title = document.createElement("h3");
+  title.textContent = meta.label;
+
+  const desc = document.createElement("p");
+  desc.className = "muted";
+  desc.textContent = meta.description;
+
+  titleWrap.append(title, desc);
+
+  const badge = document.createElement("span");
+  badge.className = "settings-level-pill";
+  if (isActive) {
+    badge.classList.add("is-active");
+    badge.textContent = "当前生效";
+  } else if (isSelected) {
+    badge.textContent = "待保存";
+  } else {
+    badge.textContent = "可切换";
+  }
+
+  header.append(titleWrap, badge);
+
+  const metrics = document.createElement("div");
+  metrics.className = "reminder-level-metrics";
+
+  for (const type of ["drift_reminder", "continue_tracking", "project_assign_prompt"]) {
+    const item = document.createElement("div");
+    item.className = "reminder-level-metric";
+
+    const metricTitle = document.createElement("div");
+    metricTitle.className = "reminder-level-metric-title";
+    metricTitle.textContent = getReminderTypeMeta(type).label;
+
+    const metricValue = document.createElement("div");
+    metricValue.className = "reminder-level-metric-value";
+    metricValue.textContent = formatReminderThreshold(levelConfig[type]);
+
+    const metricHint = document.createElement("p");
+    metricHint.className = "muted";
+    metricHint.textContent = getReminderTypeMeta(type).hint;
+
+    item.append(metricTitle, metricValue, metricHint);
+    metrics.append(item);
+  }
+
+  const actions = document.createElement("div");
+  actions.className = "reminder-level-card-actions";
+
+  const selectButton = document.createElement("button");
+  selectButton.type = "button";
+  selectButton.className = isSelected ? "button" : "button button-secondary";
+  selectButton.textContent = isSelected ? "已选中" : "选择此档";
+  selectButton.disabled = isSelected;
+  selectButton.addEventListener("click", () => {
+    state.pendingReminderLevel = levelName;
+    renderReminderSettings();
+  });
+
+  actions.append(selectButton);
+  card.append(header, metrics, actions);
+  return card;
+}
+
+function renderReminderSettings() {
+  renderReminderSettingsSummary();
+
+  if (!dom.reminderLevelCards) {
+    return;
+  }
+
+  dom.reminderLevelCards.innerHTML = "";
+
+  if (!state.reminderConfig?.levels) {
+    dom.reminderLevelCards.append(createEmptyState("还没有可用的提醒档位配置。"));
+    setReminderSettingsLoading(false);
+    return;
+  }
+
+  for (const levelName of ["loose", "standard", "strict"]) {
+    const levelConfig = state.reminderConfig.levels[levelName];
+    if (!levelConfig) {
+      continue;
+    }
+    dom.reminderLevelCards.append(createReminderLevelCard(levelName, levelConfig));
+  }
+
+  setReminderSettingsLoading(false);
+}
+
+async function loadReminderSettings({ force = false } = {}) {
+  if (!dom.settingsView) {
+    return;
+  }
+  if (!force && state.reminderConfig) {
+    renderReminderSettings();
+    return;
+  }
+
+  setReminderSettingsLoading(true);
+
+  try {
+    const config = await api.getReminderConfig();
+    state.reminderConfig = config;
+    state.pendingReminderLevel = config.active_level;
+    renderReminderSettings();
+  } catch (error) {
+    state.reminderConfig = null;
+    state.pendingReminderLevel = "";
+    renderReminderSettings();
+    showBanner(getErrorMessage(error), "error");
+  } finally {
+    setReminderSettingsLoading(false);
+  }
+}
+
+async function saveReminderSettings() {
+  if (state.runtimeMode.isDemo) {
+    showBanner("演示模式不支持修改提醒设置。", "info");
+    return;
+  }
+  if (!state.reminderConfig || !state.pendingReminderLevel) {
+    return;
+  }
+  if (state.pendingReminderLevel === state.reminderConfig.active_level) {
+    showBanner("当前档位已经与后端配置保持一致。", "info");
+    return;
+  }
+
+  const token = await ensureLocalToken(
+    "请输入 data/.local_token 中的本地 Token，用于保存提醒设置：",
+    "提醒设置保存已取消：未提供本地 Token。",
+  );
+  if (!token) {
+    return;
+  }
+
+  setReminderSettingsLoading(true);
+
+  try {
+    const config = await api.updateReminderConfig(state.pendingReminderLevel, token);
+    state.reminderConfig = config;
+    state.pendingReminderLevel = config.active_level;
+    renderReminderSettings();
+    showBanner(`提醒档位已保存为「${getReminderLevelMeta(config.active_level).label}」。`, "info");
+  } catch (error) {
+    if (error instanceof ApiError && (error.code === "UNAUTHORIZED_CALLER" || error.code === "TOKEN_REQUIRED")) {
+      api.clearToken();
+    }
+    showBanner(getErrorMessage(error), "error");
+  } finally {
+    setReminderSettingsLoading(false);
   }
 }
 
@@ -717,33 +1012,34 @@ function getErrorMessage(error) {
   return "发生了未知错误，请稍后重试。";
 }
 
-// ── 视图切换 ──
+function applyViewVisibility(view) {
+  for (const scope of VIEW_SCOPES) {
+    const elements = document.querySelectorAll(`[data-view-scope="${scope}"]`);
+    for (const element of elements) {
+      element.classList.toggle("hidden", scope !== view);
+    }
+  }
+}
+
+function applyNavState(view) {
+  dom.navToday?.classList.toggle("is-active", view === "today");
+  dom.navStats?.classList.toggle("is-active", view === "stats");
+  dom.navSettings?.classList.toggle("is-active", view === "settings");
+}
 
 function switchView(view) {
   state.activeView = view;
-
-  // 更新导航高亮
-  document.querySelectorAll(".nav .nav-item").forEach(btn => btn.classList.remove("is-active"));
-  if (view === "stats" && dom.navStats) {
-    dom.navStats.classList.add("is-active");
-  } else {
-    const todayNav = document.querySelector(".nav .nav-item:first-child");
-    if (todayNav) todayNav.classList.add("is-active");
-  }
-
-  // 切换面板可见性
-  // "today" 视图包含：topbar, hero, timeline panel, stats-grid panel, content-grid
-  // "stats" 视图包含：statsView
-  const todayPanels = document.querySelectorAll(".content > .topbar, .content > .hero, .content > .panel:not(#statsView), .content > .content-grid, .content > .notice");
-  const statsPanel = dom.statsView;
+  applyNavState(view);
+  applyViewVisibility(view);
 
   if (view === "stats") {
-    todayPanels.forEach(el => el.classList.add("hidden"));
-    if (statsPanel) statsPanel.classList.remove("hidden");
     loadStatsView();
-  } else {
-    todayPanels.forEach(el => el.classList.remove("hidden"));
-    if (statsPanel) statsPanel.classList.add("hidden");
+  }
+  if (view === "settings") {
+    loadReminderSettings();
+  }
+  if (view === "today") {
+    loadReminders();
   }
 }
 
@@ -759,7 +1055,7 @@ async function loadStatsView() {
   };
 
   try {
-    const [byDay, byApp, byCat] = await Promise.all([
+    const [byDay, byApp, byCategory] = await Promise.all([
       api.getStats(range, { groupBy: "day" }),
       api.getStats(range, { groupBy: "app", topN: 10 }),
       api.getStats(range, { groupBy: "category" }),
@@ -767,15 +1063,17 @@ async function loadStatsView() {
 
     renderStatsTable(dom.statsByDayTable, byDay.items || [], "day");
     renderStatsTable(dom.statsByAppTable, byApp.items || [], "app");
-    renderStatsTable(dom.statsByCategoryTable, byCat.items || [], "category");
+    renderStatsTable(dom.statsByCategoryTable, byCategory.items || [], "category");
   } catch (error) {
     showBanner(getErrorMessage(error), "error");
   }
 }
 
-function renderStatsTable(tableEl, items, type) {
-  if (!tableEl) return;
-  const tbody = tableEl.querySelector("tbody");
+function renderStatsTable(tableElement, items, type) {
+  if (!tableElement) {
+    return;
+  }
+  const tbody = tableElement.querySelector("tbody");
   tbody.innerHTML = "";
 
   if (!items.length) {
@@ -790,12 +1088,11 @@ function renderStatsTable(tableEl, items, type) {
     return;
   }
 
-  // 按日期排序（day 模式按日期正序）
-  if (type === "day") {
-    items.sort((a, b) => (a.group > b.group ? 1 : -1));
-  }
+  const rows = type === "day"
+    ? [...items].sort((a, b) => (a.group > b.group ? 1 : -1))
+    : items;
 
-  for (const item of items) {
+  for (const item of rows) {
     const tr = document.createElement("tr");
 
     const tdGroup = document.createElement("td");
@@ -816,3 +1113,78 @@ function renderStatsTable(tableEl, items, type) {
   }
 }
 
+function setupReminderPolling() {
+  if (state.runtimeMode.isDemo) {
+    return;
+  }
+
+  setInterval(loadReminders, 60000);
+  setTimeout(loadReminders, 2000);
+}
+
+async function loadReminders() {
+  if (state.activeView !== "today" || !dom.reminderArea) {
+    return;
+  }
+
+  try {
+    const result = await api.listInterventions({ pending_only: true, limit: 5 });
+    renderReminders(result.items || []);
+  } catch (error) {
+    console.error("加载提醒失败:", error);
+  }
+}
+
+function renderReminders(reminders) {
+  if (!dom.reminderArea) {
+    return;
+  }
+  dom.reminderArea.innerHTML = "";
+
+  for (const reminder of reminders) {
+    const card = document.createElement("div");
+    card.className = "reminder-card";
+    card.style.animation = "slideDown 0.3s ease";
+
+    const content = document.createElement("div");
+    content.className = "reminder-content";
+    content.innerHTML = `<span class="reminder-icon">🔔</span><p>${reminder.trigger_reason}</p>`;
+
+    const actions = document.createElement("div");
+    actions.className = "reminder-actions";
+
+    const acceptButton = document.createElement("button");
+    acceptButton.className = "button button-secondary";
+    acceptButton.textContent = "知道了";
+    acceptButton.onclick = () => respondReminder(reminder.intervention_id, "accepted");
+
+    const dismissButton = document.createElement("button");
+    dismissButton.className = "button button-secondary";
+    dismissButton.textContent = "忽略";
+    dismissButton.onclick = () => respondReminder(reminder.intervention_id, "dismissed");
+
+    actions.append(acceptButton, dismissButton);
+    card.append(content, actions);
+    dom.reminderArea.append(card);
+  }
+}
+
+async function respondReminder(interventionId, responseValue) {
+  const token = await ensureLocalToken(
+    "请输入 data/.local_token 中的本地 Token，用于响应提醒：",
+    "响应提醒已取消：未提供本地 Token。",
+  );
+  if (!token) {
+    return;
+  }
+
+  try {
+    await api.respondToIntervention(interventionId, responseValue, token);
+    await loadReminders();
+  } catch (error) {
+    if (error instanceof ApiError && (error.code === "UNAUTHORIZED_CALLER" || error.code === "TOKEN_REQUIRED")) {
+      api.clearToken();
+    }
+    showBanner(getErrorMessage(error), "error");
+  }
+}

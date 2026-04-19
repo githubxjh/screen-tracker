@@ -34,6 +34,7 @@ from phase0.collector      import collect
 from phase0.session_engine import run as run_sessions
 from phase0.label_engine   import run as run_labels
 from storage               import Database
+from reminder_engine       import evaluate as evaluate_reminders
 
 # ──────────────────────────────────────────────────────────────
 # 配置
@@ -120,6 +121,12 @@ def run_analysis_cycle(ev_path: Path, ses_path: Path, lab_path: Path,
                 f"入库完成: {n_ev} 事件 / {n_ses} 会话 / {n_lab} 标签  "
                 f"| 累计: {db.event_count()} 事件 / {db.session_count()} 会话"
             )
+
+            # Evaluate reminders
+            n_reminders = evaluate_reminders(db)
+            if n_reminders:
+                logger.info(f"生成了 {n_reminders} 条新提醒")
+
     except Exception as e:
         logger.error(f"入库失败: {e}")
 

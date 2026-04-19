@@ -33,6 +33,7 @@ from pathlib import Path
 from flask import Flask, request, jsonify, abort
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import reminder_engine
 from storage import Database, DB_PATH
 
 # ──────────────────────────────────────────────────────────────
@@ -117,6 +118,37 @@ def health():
             "session_count": db.session_count(),
             "server_time": datetime.datetime.now().isoformat(),
         })
+
+
+@app.get("/mcp/reminders/config")
+def get_reminder_config():
+    try:
+        config = reminder_engine.get_public_config()
+    except Exception as e:
+        return error_resp("BACKEND_UNAVAILABLE", str(e), retryable=True, status=503)
+
+    return jsonify(config)
+
+
+@app.post("/mcp/reminders/config")
+def update_reminder_config():
+    err = require_auth()
+    if err:
+        return err
+
+    body = request.get_json(silent=True) or {}
+    active_level = body.get("active_level")
+    if not active_level:
+        return error_resp("INVALID_ARGUMENT", "active_level is required")
+
+    try:
+        config = reminder_engine.set_active_level(active_level)
+    except ValueError as e:
+        return error_resp("INVALID_ARGUMENT", str(e))
+    except Exception as e:
+        return error_resp("BACKEND_UNAVAILABLE", str(e), retryable=True, status=503)
+
+    return jsonify(reminder_engine.get_public_config(config))
 
 
 # ── §6.1 list_sessions ───────────────────────────────────────
@@ -315,6 +347,7 @@ def list_interventions():
                 end=end,
                 types=filt.get("types"),
                 session_id=filt.get("session_id"),
+                pending_only=filt.get("pending_only", False),
                 limit=filt.get("limit", 100),
             )
     except Exception as e:
@@ -450,6 +483,30 @@ def update_session_labels():
         "generated_rule_id": None,   # Phase 0: MatchRule 未实现
     })
 
+# ── §6.7 respond_to_intervention ──────────────────────────────
+
+@app.post("/mcp/interventions/respond")
+def respond_to_intervention():
+    err = require_auth()
+    if err:
+        return err
+
+    body = request.get_json(silent=True) or {}
+    intervention_id = body.get("intervention_id")
+    response_status = body.get("response")
+
+    if not intervention_id or not response_status:
+        return error_resp("INVALID_ARGUMENT", "intervention_id and response are required")
+
+    try:
+        with Database() as db:
+            db.update_intervention_response(intervention_id, response_status)
+    except Exception as e:
+        return error_resp("BACKEND_UNAVAILABLE", str(e), retryable=True, status=503)
+
+    return jsonify({"updated": True, "intervention_id": intervention_id, "response": response_status})
+
+
 
 # ──────────────────────────────────────────────────────────────
 # 启动
@@ -477,6 +534,7 @@ if __name__ == "__main__":
     print("    POST /mcp/interventions/list")
     print("    POST /mcp/events/submit_ai      [需 token]")
     print("    POST /mcp/sessions/update_labels [需 token]")
+    print("    POST /mcp/interventions/respond  [需 token]")
     print("=" * 55)
 
     app.run(host=args.host, port=args.port, debug=False)

@@ -346,7 +346,7 @@ class Database:
         sql = f"""
             SELECT
                 s.session_id, s.started_at, s.ended_at, s.duration_sec,
-                s.primary_source, s.candidate_scene, s.apps_json,
+                s.primary_source, s.candidate_scene, s.apps_json, s.project_ref,
                 l.category_id, l.label_name, l.confidence,
                 l.generated_by, l.is_active
             FROM behavior_sessions s
@@ -367,6 +367,7 @@ class Database:
         end: Optional[str] = None,
         types: Optional[List[str]] = None,
         session_id: Optional[str] = None,
+        pending_only: bool = False,
         limit: int = 100,
     ) -> List[Dict[str, Any]]:
         """
@@ -384,6 +385,8 @@ class Database:
         if session_id:
             conditions.append("session_id = ?")
             params.append(session_id)
+        if pending_only:
+            conditions.append("response IS NULL")
         if types:
             placeholders = ",".join(["?"] * len(types))
             conditions.append("intervention_type IN ({})".format(placeholders))
@@ -416,6 +419,14 @@ class Database:
             item["response_payload"] = json.loads(item.get("response_payload") or "{}")
             items.append(item)
         return items
+
+    def update_intervention_response(self, intervention_id: str, response: str) -> None:
+        """更新干预记录的用户响应状态"""
+        with self.conn:
+            self.conn.execute(
+                "UPDATE interventions SET response = ? WHERE intervention_id = ?",
+                (response, intervention_id)
+            )
 
     def get_stats(
         self,

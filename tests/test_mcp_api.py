@@ -8,6 +8,7 @@ MCP 接口 InterventionRecord 集成测试
 3. get_session_detail 返回单会话 interventions
 """
 
+import json
 import shutil
 import sys
 import uuid
@@ -137,10 +138,6 @@ class TestUpdateSessionLabelsApi:
         interventions_response = client.post(
             "/mcp/interventions/list",
             json={
-                "time_range": {
-                    "start": "2026-04-11T00:00:00+08:00",
-                    "end": "2026-04-11T23:59:59+08:00",
-                },
                 "filters": {
                     "types": ["label_correction"],
                     "session_id": "ses_20260411_010",
@@ -153,7 +150,7 @@ class TestUpdateSessionLabelsApi:
         assert interventions_payload["total"] == 1
         assert interventions_payload["items"][0]["actor"] == "user"
         assert interventions_payload["items"][0]["response"] is None
-        assert interventions_payload["items"][0]["response_payload"]["replaced_label_id"] == "lab_ses_20260411_010"
+        assert interventions_payload["items"][0]["response_payload"]["replace_category"] == "learning"
 
     def test_get_session_detail_returns_interventions(self, client):
         client.post(
@@ -191,6 +188,45 @@ class TestUpdateSessionLabelsApi:
         assert payload["session"]["window_title"] == "OpenClaw 兼容行为会话记录层实现规格书 - Google Chrome"
         assert payload["raw_event_ids"] == ["evt_010"]
 
+    def test_respond_intervention(self, client):
+        # Create an intervention first via update_labels
+        client.post(
+            "/mcp/sessions/update_labels",
+            json={
+                "session_id": "ses_20260411_010",
+                "changes": {
+                    "replace_category": "learning",
+                    "replace_label": "course_learning",
+                    "reason": "这是课程回放",
+                },
+                "actor": "user",
+            },
+            headers=auth_headers(),
+        )
+
+        res_list = client.post(
+            "/mcp/interventions/list",
+            json={"filters": {"pending_only": True}},
+        )
+        payload_list = res_list.get_json()
+        assert payload_list["total"] == 1
+        i_id = payload_list["items"][0]["intervention_id"]
+
+        # respond to it
+        res_respond = client.post(
+            "/mcp/interventions/respond",
+            json={"intervention_id": i_id, "response": "accepted"},
+            headers=auth_headers()
+        )
+        assert res_respond.status_code == 200
+
+        # now pending_only should be 0
+        res_list2 = client.post(
+            "/mcp/interventions/list",
+            json={"filters": {"pending_only": True}},
+        )
+        assert res_list2.get_json()["total"] == 0
+
 
 class TestUiHosting:
     def test_ui_index_is_served(self, client):
@@ -198,3 +234,54 @@ class TestUiHosting:
 
         assert response.status_code == 200
         assert "ScreenTracker".encode("utf-8") in response.data
+
+
+class TestReminderConfigApi:
+    def test_get_reminder_config_returns_default_levels(self, client, workspace_tmpdir, monkeypatch):
+        config_path = workspace_tmpdir / "reminder_config.json"
+        monkeypatch.setattr(mcp_server.reminder_engine, "CONFIG_PATH", config_path)
+
+        response = client.get("/mcp/reminders/config")
+
+        assert response.status_code == 200
+        payload = response.get_json()
+        assert payload["active_level"] == "standard"
+        assert set(payload["levels"]) == {"loose", "standard", "strict"}
+        assert payload["levels"]["strict"]["drift_reminder"]["threshold_sec"] == 900
+        assert config_path.exists()
+
+    def test_update_reminder_config_persists_active_level(self, client, workspace_tmpdir, monkeypatch):
+        config_path = workspace_tmpdir / "reminder_config.json"
+        monkeypatch.setattr(mcp_server.reminder_engine, "CONFIG_PATH", config_path)
+
+        response = client.post(
+            "/mcp/reminders/config",
+            json={"active_level": "strict"},
+            headers=auth_headers(),
+        )
+
+        assert response.status_code == 200
+        payload = response.get_json()
+        assert payload["active_level"] == "strict"
+
+        saved = json.loads(config_path.read_text(encoding="utf-8"))
+        assert saved["active_level"] == "strict"
+
+    def test_update_reminder_config_requires_auth(self, client):
+        response = client.post("/mcp/reminders/config", json={"active_level": "strict"})
+
+        assert response.status_code == 401
+        assert response.get_json()["error"]["code"] == "UNAUTHORIZED_CALLER"
+
+    def test_update_reminder_config_rejects_unknown_level(self, client, workspace_tmpdir, monkeypatch):
+        config_path = workspace_tmpdir / "reminder_config.json"
+        monkeypatch.setattr(mcp_server.reminder_engine, "CONFIG_PATH", config_path)
+
+        response = client.post(
+            "/mcp/reminders/config",
+            json={"active_level": "hyper"},
+            headers=auth_headers(),
+        )
+
+        assert response.status_code == 400
+        assert response.get_json()["error"]["code"] == "INVALID_ARGUMENT"

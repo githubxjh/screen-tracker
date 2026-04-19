@@ -4,16 +4,16 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>ScreenTracker</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="icon" href="data:;base64,iVBORw0KGgo=">
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="icon" href="data:;base64,iVBORw0KGgo=" />
     <link rel="stylesheet" href="./css/styles.css" />
   </head>
   <body data-timeline-variant="marker-lane">
     <div class="app-shell">
       <aside class="sidebar">
         <div class="brand">
-          <span class="brand-mark">🕐</span>
+          <span class="brand-mark">🕒</span>
           <div>
             <p class="brand-label">ScreenTracker</p>
             <p class="brand-subtitle">本地行为时间线</p>
@@ -21,24 +21,24 @@
         </div>
 
         <nav class="nav">
-          <button class="nav-item is-active" type="button">📊 今日</button>
-          <button class="nav-item" type="button" id="navStats">📈 统计</button>
-          <button class="nav-item mock-nav-item" type="button" data-disabled="true">⚙️ 设置</button>
+          <button class="nav-item is-active" type="button" id="navToday">📅 今日</button>
+          <button class="nav-item" type="button" id="navStats">📊 统计</button>
+          <button class="nav-item" type="button" id="navSettings">⚙️ 设置</button>
         </nav>
 
         <div class="sidebar-note">
-          <p>V1 重点：</p>
+          <p>当前重点</p>
           <ul>
             <li>今日时间线</li>
             <li>分类时长统计</li>
-            <li>会话详情</li>
-            <li>标签修正</li>
+            <li>会话详情与标签修正</li>
+            <li>提醒设置三档切换</li>
           </ul>
         </div>
       </aside>
 
       <main class="content">
-        <header class="topbar panel">
+        <header class="topbar panel" data-view-scope="today">
           <div>
             <p class="eyebrow">行为会话时间线</p>
             <h1 id="pageTitle">今日</h1>
@@ -50,19 +50,20 @@
             <button id="prevDayButton" class="button button-secondary" type="button">← 前一天</button>
             <button id="todayButton" class="button button-secondary" type="button">今天</button>
             <button id="nextDayButton" class="button button-secondary" type="button">后一天 →</button>
-            <button id="refreshButton" class="button" type="button">↻ 刷新</button>
+            <button id="refreshButton" class="button" type="button">刷新</button>
           </div>
         </header>
 
-        <div id="modeNotice" class="notice hidden"></div>
+        <div id="modeNotice" class="notice hidden" data-view-scope="today"></div>
         <div id="feedbackBanner" class="notice hidden"></div>
+        <div id="reminderArea" class="reminder-area" data-view-scope="today"></div>
 
-        <section class="hero panel">
+        <section class="hero panel" data-view-scope="today">
           <div>
             <p class="eyebrow">今日总览</p>
             <h2 class="hero-title">
               今天你使用了
-              <span id="totalDuration">0分</span>
+              <span id="totalDuration">0 分钟</span>
             </h2>
             <p id="sessionCount" class="muted">0 个会话</p>
           </div>
@@ -73,7 +74,7 @@
           </div>
         </section>
 
-        <section class="panel">
+        <section class="panel" data-view-scope="today">
           <div class="section-head">
             <div>
               <p class="eyebrow">时间线</p>
@@ -95,7 +96,7 @@
           <div id="timelineRoot" class="timeline-root"></div>
         </section>
 
-        <section class="panel">
+        <section class="panel" data-view-scope="today">
           <div class="section-head">
             <div>
               <p class="eyebrow">分类统计</p>
@@ -106,7 +107,7 @@
           <div id="statsGrid" class="stats-grid"></div>
         </section>
 
-        <div class="content-grid">
+        <div class="content-grid" data-view-scope="today">
           <section class="panel session-list-panel">
             <div class="section-head section-head-wrap">
               <div>
@@ -114,7 +115,7 @@
                 <h2>按时间排序</h2>
               </div>
               <div class="list-filters">
-                <input id="searchInput" class="filter-input" type="text" placeholder="搜索此日应用/标题..." />
+                <input id="searchInput" class="filter-input" type="text" placeholder="搜索此日应用/标题…" />
                 <select id="filterSelect" class="filter-input">
                   <option value="">全部类别</option>
                 </select>
@@ -141,7 +142,7 @@
             <article id="detailCard" class="detail-card hidden">
               <div class="detail-summary">
                 <span id="detailCategoryBadge" class="category-badge">未分类</span>
-                <span id="detailDuration" class="muted">0分</span>
+                <span id="detailDuration" class="muted">0 分钟</span>
               </div>
 
               <h3 id="detailLabel" class="detail-title">未选择会话</h3>
@@ -180,7 +181,8 @@
             </article>
           </section>
         </div>
-        <section id="statsView" class="panel hidden">
+
+        <section id="statsView" class="panel hidden" data-view-scope="stats">
           <div class="section-head">
             <div>
               <p class="eyebrow">中长期统计</p>
@@ -223,6 +225,33 @@
               <tbody></tbody>
             </table>
           </div>
+        </section>
+
+        <section id="settingsView" class="panel hidden settings-panel" data-view-scope="settings">
+          <div class="section-head settings-head">
+            <div>
+              <p class="eyebrow">提醒设置</p>
+              <h2>选择提醒强度档位</h2>
+              <p class="muted">当前仅支持预设三档切换，不开放自定义秒数。</p>
+            </div>
+            <div class="toolbar">
+              <button id="reloadReminderSettingsButton" class="button button-secondary" type="button">重新加载</button>
+              <button id="saveReminderSettingsButton" class="button" type="button">保存设置</button>
+            </div>
+          </div>
+
+          <div class="settings-overview">
+            <div id="reminderSettingsSummary" class="settings-summary-card"></div>
+            <div class="settings-note-card">
+              <p class="settings-note-title">当前说明</p>
+              <p class="muted">
+                已落地的提醒类型包括“娱乐偏航提醒”和“连续工作提醒”。“项目归属提醒”预设会跟随档位保存，
+                但仍需后端会话的项目归属链路完全接通后才会实际触发。
+              </p>
+            </div>
+          </div>
+
+          <div id="reminderLevelCards" class="reminder-level-grid"></div>
         </section>
       </main>
     </div>

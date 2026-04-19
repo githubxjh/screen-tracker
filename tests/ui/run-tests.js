@@ -1,9 +1,10 @@
-import { runApiTests, runApiMutationTests } from "./api.test.js";
+import { runApiTests, runApiMutationTests, runReminderConfigApiTests } from "./api.test.js";
 import { runDemoTests } from "./demo.test.js";
 import { runTimelineTests, runUtilsTests } from "./timeline.test.js";
 
 async function main() {
   runApiTests();
+  await runReminderConfigApiTests();
   await runApiMutationTests();
   await runDemoTests();
   runTimelineTests();

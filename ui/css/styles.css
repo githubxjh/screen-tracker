@@ -1114,3 +1114,211 @@ p, h1, h2, h3 {
   flex-direction: column;
   gap: 8px;
 }
+
+/* ---------- Reminder Area ---------- */
+.reminder-area {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.reminder-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 18px;
+  background: #FEF3C7; /* Amber-50 */
+  border: 1px solid #F59E0B; /* Amber-500 */
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+  color: #92400E; /* Amber-900 */
+}
+
+.reminder-content {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.reminder-icon {
+  font-size: 18px;
+}
+
+.reminder-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.reminder-actions button {
+  background: #FFFFFF;
+  border: 1px solid #D97706; /* Amber-600 */
+  color: #D97706;
+}
+
+.reminder-actions button:hover {
+  background: #FFFBEB; /* Amber-50 */
+  border-color: #B45309; /* Amber-700 */
+  color: #B45309;
+}
+
+@keyframes slideDown {
+  from { opacity: 0; transform: translateY(-10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* ---------- Reminder Settings ---------- */
+.settings-panel {
+  display: grid;
+  gap: 20px;
+}
+
+.settings-head {
+  align-items: center;
+}
+
+.settings-overview {
+  display: grid;
+  grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
+  gap: 16px;
+}
+
+.settings-summary-card,
+.settings-note-card {
+  padding: 18px 20px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: linear-gradient(180deg, #FFFFFF 0%, #F8FBFC 100%);
+}
+
+.settings-note-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-bottom: 10px;
+}
+
+.settings-summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 10px;
+  margin-top: 10px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+}
+
+.settings-level-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: fit-content;
+  margin: 10px 0 12px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #E6FFFA;
+  color: #0F766E;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.settings-level-pill.is-active {
+  background: #FEF3C7;
+  color: #B45309;
+}
+
+.reminder-level-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.reminder-level-card {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: #FFFFFF;
+  box-shadow: var(--shadow-sm);
+  transition: var(--transition);
+}
+
+.reminder-level-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+.reminder-level-card.is-selected {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(78, 205, 196, 0.15), var(--shadow-md);
+}
+
+.reminder-level-card.is-loose {
+  background: linear-gradient(180deg, #F7FCFA 0%, #FFFFFF 100%);
+}
+
+.reminder-level-card.is-standard {
+  background: linear-gradient(180deg, #F8FBFF 0%, #FFFFFF 100%);
+}
+
+.reminder-level-card.is-strict {
+  background: linear-gradient(180deg, #FFF8F2 0%, #FFFFFF 100%);
+}
+
+.reminder-level-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.reminder-level-card-header h3 {
+  font-size: 18px;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.reminder-level-metrics {
+  display: grid;
+  gap: 12px;
+}
+
+.reminder-level-metric {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: rgba(247, 249, 252, 0.88);
+  border: 1px solid rgba(226, 232, 240, 0.9);
+}
+
+.reminder-level-metric-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.reminder-level-metric-value {
+  margin: 4px 0;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.reminder-level-card-actions {
+  display: flex;
+  justify-content: flex-start;
+}
+
+@media (max-width: 1180px) {
+  .settings-overview {
+    grid-template-columns: 1fr;
+  }
+
+  .reminder-level-grid {
+    grid-template-columns: 1fr;
+  }
+}

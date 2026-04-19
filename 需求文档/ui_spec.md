@@ -312,3 +312,28 @@ CORS(app)  # 或手动加 header
 5. ✅ 日期切换 → 数据正确更新
 6. ✅ 无后端时显示友好错误提示
 7. ✅ 机器标签在列表、时间线和详情中显示为中文；应用名在前端显示层命中映射或走统一字母徽标兜底
+---
+
+## 2026-04-19 补充：提醒设置页
+
+### 新增视图
+- 左侧导航新增“设置”入口，作为与“今日”“统计”并列的第三视图。
+- 设置页当前只负责“提醒档位”切换，不承载自由秒数编辑。
+
+### 新增接口
+- `GET /mcp/reminders/config`
+  - 返回当前 `active_level` 与三档预设 `levels`
+- `POST /mcp/reminders/config`
+  - 需要 `Authorization: Bearer <LOCAL_TOKEN>`
+  - 请求体：`{ "active_level": "loose|standard|strict" }`
+  - 只允许切换预设档位，不允许前端直接覆写阈值秒数
+
+### 设置页交互约束
+- 页面需展示 `Loose / Standard / Strict` 三档的说明与阈值对比。
+- 保存前允许用户先切换选择，但只有点击“保存设置”后才真正写回后端。
+- 若本地未保存 Token，点击保存时再提示输入 `data/.local_token`。
+- 演示模式允许查看预设，但不允许保存修改。
+
+### 当前能力边界
+- 已实际生效：`drift_reminder`、`continue_tracking`
+- 预设保留但暂未真正触发：`project_assign_prompt`

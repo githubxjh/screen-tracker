@@ -45,6 +45,11 @@
   - `src/mcp_server.py`：`/mcp/stats` 透传 `group_by` 和 `top_n`
   - `ui/`：侧边栏「统计」页面激活，显示 7/30 天跨天数据表格（按日期、按应用、按类别）
   - `tests/test_storage.py`：6 个新增测试用例覆盖 group_by/top_n/标签修正一致性
+- `已实现（2026-04-19）` 轻提醒系统 (Light Reminder System)：
+  - `src/reminder_engine.py`：实现了多档位 (loose/standard/strict) 和冷却逻辑控制，支持 Windows Toast (plyer)。
+  - `src/daemon.py`：与轮询采集绑定，在数据库写入后批量执行评估引擎。
+  - `src/mcp_server.py` 和 `src/storage.py`：查询接口增加 `pending_only` 过滤，新增 `/mcp/interventions/respond` 端点进行响应状态回写。
+  - `ui/js/app.js`：轮询未读提醒并绘制浮动 UI。
 
 ## 最近验证（2026-04-11）
 
@@ -93,3 +98,22 @@
 4. 再读 `需求文档/第二轮收敛/待验证问题与审核重点清单.md`，识别哪些内容不能写死为事实。
 5. 最后读本文件 `STATUS.md`，确认当前代码现实做到哪、还缺什么、下一步应从哪里接手。
 6. 若处于评审阶段，去 `需求文档/变更评审/` 确认当前评审包状态再决策。
+## 2026-04-19 补充：提醒设置入口已落地
+
+- `src/mcp_server.py`：新增 `GET /mcp/reminders/config` 与 `POST /mcp/reminders/config`
+- `src/reminder_engine.py`：新增提醒配置标准化、保存与档位切换 helper
+- `ui/index.html` + `ui/js/app.js`：左侧“设置”已从占位按钮升级为真实视图，支持三档预设查看、选择与保存
+- `ui/js/api.js`：新增提醒配置读写 API 封装，演示模式下只读
+- `tests/test_mcp_api.py`、`tests/test_reminder_engine.py`、`tests/ui/api.test.js`：已补充提醒配置相关测试
+
+### 本轮验证
+- `& "D:\anaconda\envs\screen-tracker\python.exe" -m pytest tests/test_mcp_api.py tests/test_reminder_engine.py tests/test_ui_js.py -v`
+  - 结果：15 passed
+- `node tests/ui/run-tests.js`
+  - 结果：passed
+- `node --check ui/js/app.js`
+  - 结果：passed
+
+### 当前残余边界
+- 提醒设置当前只支持 `loose / standard / strict` 三档切换，不支持自定义秒数
+- `project_assign_prompt` 预设已展示并随档位保存，但后端触发逻辑仍是预留状态

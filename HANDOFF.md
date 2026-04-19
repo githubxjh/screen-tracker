@@ -9,8 +9,12 @@
 
 ---
 
-## 已完成（本轮工作，2026-04-18）
+## 已完成（本轮工作，2026-04-19）
 
+- ✅ **实现轻提醒系统 (Light Reminder System)**
+  - 以后端 `daemon.py` + `reminder_engine.py` 驱动，支持 Windows Toast 和页面 UI 混合提醒机制。
+  - 完成前端 `index.html` `app.js` 加入轮询未读提醒并使用 Amber 琥珀色调设计的右侧/顶部弹出 UI 卡片。
+  - 用户可以反馈"知道"或"忽略"，并自动持久化写入 SQLite。
 - ✅ 确认 UI 自动测试路径：AI 可通过 `browser_subagent` 工具自动点击/验证，无需人工全程干预
 - ✅ 讨论并确定了 UI 设计方向：**轻色卡片风**（对标 GND Leads + Purity UI 参考图）
 - ✅ **完全重写 `ui/css/styles.css`**：
@@ -54,7 +58,7 @@
 
 1. **【真实验证 UI】** 切换到有历史数据的日期（← 前一天），确认彩色统计卡片、时间线色块正常显示
 2. **【修 Bug / 细节打磨】** 根据真实数据暴露的任何视觉问题（卡片截断、颜色偏差），继续调 CSS
-3. **【功能：提醒逻辑】** 实现 `drift_reminder` / `continue_tracking` 提醒触发（下一个主要功能）
+3. **【功能：高级干预】** 可选深入探索 `label_correction_prompt` 或者开启 Phase 3 `MatchRule`。
 4. **【功能：MatchRule】** 正式生成与存储（Phase 3）
 5. **【测试自动化】** 补充浏览器自动化测试（可用 AI `browser_subagent` 替代人工点击）
 
@@ -105,3 +109,15 @@
 3. 读本文件，确认当前中断点
 4. 读 `需求文档/ui_spec.md`，了解 UI 设计约束
 5. 从"真实 UI 验证 / 提醒逻辑 / MatchRule"三条线里挑下一项推进
+## 2026-04-19 补充交接：提醒设置页
+
+- 已完成：
+  - 左侧“设置”按钮已接成真实页面，不再是 mock 占位
+  - 浏览器可读取当前提醒档位，并保存 `loose / standard / strict` 三档切换
+  - 后端新增提醒配置读写接口，并已通过认证/持久化测试
+- 若下一位 AI 继续这块：
+  - 先读 `需求文档/ui_spec.md` 中 `2026-04-19 补充：提醒设置页`
+  - 再确认 `src/reminder_engine.py` 中 `project_assign_prompt` 仍未真正触发，不要把设置页误描述成“全部提醒都已生效”
+- 本轮关键验证：
+  - `& "D:\anaconda\envs\screen-tracker\python.exe" -m pytest tests/test_mcp_api.py tests/test_reminder_engine.py tests/test_ui_js.py -v`
+  - `node tests/ui/run-tests.js`

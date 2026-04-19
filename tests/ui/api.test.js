@@ -26,6 +26,35 @@ export function runApiTests() {
   assert.equal(baseUrl, "http://127.0.0.1:5000");
 }
 
+export async function runReminderConfigApiTests() {
+  const capturedRequests = [];
+  const storage = createStorage("test-token");
+  const api = new ScreenTrackerApi({
+    baseUrl: "http://127.0.0.1:5000",
+    storage,
+    fetchImpl: async (url, options) => {
+      capturedRequests.push({ url, options });
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ active_level: "strict", levels: { strict: {} } }),
+      };
+    },
+  });
+
+  const readResult = await api.getReminderConfig();
+  assert.equal(readResult.active_level, "strict");
+  assert.equal(capturedRequests[0].url, "http://127.0.0.1:5000/mcp/reminders/config");
+  assert.equal(capturedRequests[0].options.method, "GET");
+
+  const writeResult = await api.updateReminderConfig("strict");
+  assert.equal(writeResult.active_level, "strict");
+  assert.equal(capturedRequests[1].url, "http://127.0.0.1:5000/mcp/reminders/config");
+  assert.equal(capturedRequests[1].options.method, "POST");
+  assert.equal(capturedRequests[1].options.headers.Authorization, "Bearer test-token");
+  assert.deepEqual(JSON.parse(capturedRequests[1].options.body), { active_level: "strict" });
+}
+
 export async function runApiMutationTests() {
   let capturedRequest = null;
   const storage = createStorage("test-token");
