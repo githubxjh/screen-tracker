@@ -355,6 +355,7 @@ const HEALTH_FIXTURE = {
   db_path: "demo://short-sessions",
   event_count: 16,
   session_count: 9,
+  latest_event_at: "2026-04-11T14:50:00+08:00",
   server_time: "2026-04-11T14:50:00+08:00",
 };
 

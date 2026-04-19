@@ -114,6 +114,19 @@ def auth_headers() -> dict:
     return {"Authorization": f"Bearer {mcp_server.LOCAL_TOKEN}"}
 
 
+class TestHealthApi:
+    def test_health_returns_latest_event_timestamp(self, client):
+        response = client.get("/health")
+
+        assert response.status_code == 200
+
+        payload = response.get_json()
+        assert payload["status"] == "ok"
+        assert payload["event_count"] == 1
+        assert payload["session_count"] == 1
+        assert payload["latest_event_at"] == "2026-04-11T09:00:00+08:00"
+
+
 class TestUpdateSessionLabelsApi:
     def test_update_session_labels_creates_intervention(self, client):
         response = client.post(

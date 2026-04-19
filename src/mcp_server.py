@@ -35,6 +35,7 @@ from flask import Flask, request, jsonify, abort
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import reminder_engine
 from storage import Database, DB_PATH
+import collector_control
 
 # ──────────────────────────────────────────────────────────────
 # 配置
@@ -116,8 +117,65 @@ def health():
             "db_path": str(DB_PATH),
             "event_count": db.event_count(),
             "session_count": db.session_count(),
+            "latest_event_at": db.latest_event_at(),
             "server_time": datetime.datetime.now().isoformat(),
         })
+
+# ── §0.1 采集控制 ─────────────────────────────────────────────
+
+@app.get("/mcp/collector/status")
+def get_collector_status():
+    state = collector_control.get_state()
+    try:
+        with Database() as db:
+            latest_event = db.latest_event_at()
+    except Exception:
+        latest_event = None
+
+    return jsonify({
+        "daemon_running": collector_control.is_daemon_running(),
+        "is_collecting": state.get("is_collecting", False),
+        "shutdown_requested": state.get("shutdown_requested", False),
+        "last_heartbeat_at": state.get("last_heartbeat_at"),
+        "latest_event_at": latest_event,
+        "server_time": datetime.datetime.now().isoformat()
+    })
+
+@app.post("/mcp/collector/start")
+def start_collector():
+    err = require_auth()
+    if err:
+        return err
+        
+    body = request.get_json(silent=True) or {}
+    options = body.get("options", {})
+    start_daemon = options.get("start_daemon", False)
+    
+    if start_daemon:
+        collector_control.start_daemon()
+    else:
+        if not collector_control.is_daemon_running():
+            return error_resp("BACKEND_UNAVAILABLE", "daemon 守护程序未运行，无法开始采集。请带上 start_daemon=True 重试。", status=400)
+        collector_control.set_collecting(True)
+        
+    return jsonify({"success": True})
+
+@app.post("/mcp/collector/stop")
+def stop_collector():
+    err = require_auth()
+    if err:
+        return err
+
+    body = request.get_json(silent=True) or {}
+    options = body.get("options", {})
+    shutdown_daemon = options.get("shutdown_daemon", False)
+
+    if shutdown_daemon:
+        collector_control.request_shutdown()
+    else:
+        collector_control.set_collecting(False)
+        
+    return jsonify({"success": True})
 
 
 @app.get("/mcp/reminders/config")

@@ -115,9 +115,27 @@
   - 左侧“设置”按钮已接成真实页面，不再是 mock 占位
   - 浏览器可读取当前提醒档位，并保存 `loose / standard / strict` 三档切换
   - 后端新增提醒配置读写接口，并已通过认证/持久化测试
+  - 按 `99_决策.md` 收敛后，保留 Bearer token 写入边界，不引入 reminder-only `unlock + Cookie`
+  - 首次写入授权已从原始 `window.prompt` 改为站内弹层，说明文案同步强调“只需在当前浏览器首次输入一次”
+  - 设置页新增统一推荐入口说明：固定使用 `http://127.0.0.1:5000/ui/index.html`
 - 若下一位 AI 继续这块：
   - 先读 `需求文档/ui_spec.md` 中 `2026-04-19 补充：提醒设置页`
+  - 再读 `需求文档/变更评审/2026-04-19_local_write_unlock_for_reminder_settings/99_决策.md`，不要误把自动授权方案当成已采纳结论
   - 再确认 `src/reminder_engine.py` 中 `project_assign_prompt` 仍未真正触发，不要把设置页误描述成“全部提醒都已生效”
 - 本轮关键验证：
   - `& "D:\anaconda\envs\screen-tracker\python.exe" -m pytest tests/test_mcp_api.py tests/test_reminder_engine.py tests/test_ui_js.py -v`
   - `node tests/ui/run-tests.js`
+
+## 2026-04-19 补充交接：顶部状态拆分
+
+- 已完成：
+  - UI 顶部状态已从单一“后端在线”拆成两层：
+    - `后端在线 / 后端未连接`
+    - `采集中 / 采集未运行 / 采集状态未知`
+  - `/health` 现在返回 `latest_event_at`
+  - 前端用 `latest_event_at` 相对 `server_time` 的时间差来推导采集状态
+- 当前约束：
+  - 这不是 daemon 进程级探测，而是“最近是否有新事件入库”的启发式判断
+  - 当前阈值固定为 15 分钟，默认对齐 `daemon.py` 的 10 分钟周期
+- 若下一位 AI 继续这块：
+  - 若要把“采集中”升级为真正的进程检测，需要重新设计 daemon 与 mcp_server 之间的共享状态，不要直接把当前启发式判断描述成“已精确检测后台进程”

@@ -77,6 +77,7 @@ V1 只做三件事：
    - 时间线
    - 今日概览
    - 标签修正入口
+   - 采集控制区（显示后端在线、daemon 运行态、开始/停止采集）
 6. 提供给 OpenClaw 的最小结构化接口：
    - 查询会话
    - 查询聚合统计
@@ -532,6 +533,10 @@ V1 只允许轻提醒，不允许强阻断。
    - `UNAUTHORIZED_CALLER`
    - `WRITE_DISABLED`
    - `BACKEND_UNAVAILABLE`
+5. 采集控制必须显式区分两层状态：
+   - `daemon` 是否正在运行
+   - 当前是否处于 `is_collecting = true`
+6. 关闭浏览器页面或标签页不会自动停止采集，也不会自动关闭 `daemon`；网页只是控制面板，不是后台采集服务的生命周期容器。
 
 ### 6.1 `list_sessions(time_range, filters)`
 
@@ -810,6 +815,99 @@ V1 只允许轻提醒，不允许强阻断。
 
 原因：会话是可重建的解释视图，而不是不可逆真相。
 
+### 6.8 `get_collector_status()`
+
+用途：读取网页端采集控制区的权威状态，用于区分“后端在线”“daemon 运行中”“采集已暂停”“采集服务未启动”等场景。
+
+#### 输出约束
+
+返回至少应覆盖：
+
+- `daemon_running`
+- `is_collecting`
+- `shutdown_requested`
+- `last_heartbeat_at`
+- `latest_event_at`
+- `server_time`
+
+#### 语义约束
+
+1. `daemon_running` 优先根据 daemon 心跳与运行态字段判断，而不是仅依赖最近事件时间推测。
+2. `latest_event_at` 仍保留给 UI 做补充展示，但不再单独承担“是否正在采集”的全部判断。
+3. 若 `daemon_running = false`，前端应显示“采集服务未启动”而不是“采集已暂停”。
+
+#### 必须处理的错误场景
+
+- `BACKEND_UNAVAILABLE`
+
+### 6.9 `start_collector(auth, options)`
+
+用途：开启采集。
+
+推荐语义分两种：
+
+1. 若 `daemon` 已在运行：
+   - 将 `is_collecting` 置为 `true`
+2. 若 `daemon` 未运行，且调用方显式允许拉起后台服务：
+   - 启动 `daemon.py`
+   - 随后进入 `is_collecting = true`
+
+#### 输入示例
+
+```json
+{
+  "auth": {
+    "token": "local_token_xxx",
+    "caller": "user_ui"
+  },
+  "options": {
+    "launch_daemon_if_needed": true
+  }
+}
+```
+
+#### 语义约束
+
+1. 当 `daemon` 未运行时，不得静默失败。
+2. 若调用方未显式允许拉起 `daemon`，接口应返回明确错误，而不是假装已经开始采集。
+3. 启动能力必须受本地 token 保护。
+
+#### 必须处理的错误场景
+
+- `UNAUTHORIZED_CALLER`
+- `INVALID_ARGUMENT`
+- `BACKEND_UNAVAILABLE`
+
+### 6.10 `stop_collector(auth, options)`
+
+用途：停止采集，或在用户明确要求时同时关闭后台 daemon。
+
+#### 输入示例
+
+```json
+{
+  "auth": {
+    "token": "local_token_xxx",
+    "caller": "user_ui"
+  },
+  "options": {
+    "shutdown_daemon": false
+  }
+}
+```
+
+#### 语义约束
+
+1. 默认语义是“仅暂停采集”，即把 `is_collecting` 置为 `false`。
+2. 只有当用户显式要求时，才允许同时关闭 `daemon`。
+3. 关闭 `daemon` 时，应优先走“请求 daemon 自行优雅退出”的路线，而不是由外部接口直接强杀进程。
+
+#### 必须处理的错误场景
+
+- `UNAUTHORIZED_CALLER`
+- `INVALID_ARGUMENT`
+- `BACKEND_UNAVAILABLE`
+
 ## 7. V1 路线图
 
 ### 7.0 交付节奏
@@ -818,7 +916,7 @@ V1 只允许轻提醒，不允许强阻断。
 
 1. `V1a`
    - 人类端完整可用
-   - 覆盖：采集 -> 会话 -> 标签 -> 时间线 -> 修正 -> 轻提醒
+   - 覆盖：采集 -> 会话 -> 标签 -> 时间线 -> 修正 -> 轻提醒 -> 采集控制区
 2. `V1b`
    - OpenClaw 端接入
    - 覆盖：MCP 或等价接口 -> 结构化查询 -> 可控写入 -> 建议
@@ -874,6 +972,7 @@ V1 只允许轻提醒，不允许强阻断。
 2. 会话切分与合并
 3. 基础人类时间线
 4. `list_sessions` 与 `get_session_detail`
+5. 网页端采集控制区与 daemon 状态展示
 
 退出条件：
 
@@ -940,6 +1039,7 @@ V1 只允许轻提醒，不允许强阻断。
 1. 轻提醒存在感低，不形成持续打扰。
 2. 默认采集策略不依赖重隐私能力。
 3. 未知或低置信度来源必须显式呈现，不得伪装成准确判断。
+4. 浏览器页面关闭后，若用户曾显式启动 daemon，后台采集服务仍可继续运行。
 
 ### 8.5 精度预期与校准要求
 

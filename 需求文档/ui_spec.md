@@ -17,7 +17,7 @@
 ### 使用方式
 
 1. 先启动后端：`& "D:\anaconda\envs\screen-tracker\python.exe" src/mcp_server.py`
-2. 用浏览器打开 `ui/index.html`（本地文件，或后端托管）
+2. 推荐用浏览器打开后端托管地址：`http://127.0.0.1:5000/ui/index.html`
 
 ---
 
@@ -158,11 +158,37 @@ Authorization: Bearer <LOCAL_TOKEN>
 
 **Token 位置**：`data/.local_token` 文件内容
 
-### 3.5 健康检查
+### 3.5 采集系统状态控制接口
+
+**查询状态 (`GET /mcp/collector/status`)**:
+用于取代老版本 `health` 接口状态中的判断。返回是否 `is_collecting`，守护进程运行状态与最后心跳。
+
+**开始采集 (`POST /mcp/collector/start`)**:
+```json
+{
+  "options": { "start_daemon": true }
+}
+```
+需要 `Authorization: Bearer <LOCAL_TOKEN>` 头。请求体选项中 `start_daemon` 为 true 时拉起进程。
+
+**停止采集 (`POST /mcp/collector/stop`)**:
+```json
+{
+  "options": { "shutdown_daemon": false }
+}
+```
+需要 `Authorization: Bearer <LOCAL_TOKEN>` 头。`shutdown_daemon` 为 true 时才会关闭进程，为 false 则挂起空转。
+
+### 3.6 健康检查
 
 ```
 GET /health
 ```
+
+用于页面初步连通连通性以及系统统计总量判断。其中：
+- “后端在线”仅表示 `/health` 可达
+- 但具体的“采集中 / 采集已暂停 / 服务未启动”请完全依赖 `GET /mcp/collector/status` 来判断。
+
 
 ---
 
@@ -331,7 +357,9 @@ CORS(app)  # 或手动加 header
 ### 设置页交互约束
 - 页面需展示 `Loose / Standard / Strict` 三档的说明与阈值对比。
 - 保存前允许用户先切换选择，但只有点击“保存设置”后才真正写回后端。
-- 若本地未保存 Token，点击保存时再提示输入 `data/.local_token`。
+- 若本地未保存 Token，点击保存时弹出站内“本地写入授权”弹层，提示用户从 `data/.local_token` 复制 Token。
+- 该授权仍然是显式手工输入，不改变后端 Bearer token 鉴权语义；同一浏览器首次输入后可复用。
+- 设置页需明确说明：档位会持久化保存，推荐固定通过 `http://127.0.0.1:5000/ui/index.html` 访问，避免与 `localhost` 被浏览器视为两个站点。
 - 演示模式允许查看预设，但不允许保存修改。
 
 ### 当前能力边界

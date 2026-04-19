@@ -502,6 +502,17 @@ class Database:
         row = self.conn.execute("SELECT COUNT(*) FROM raw_events").fetchone()
         return row[0]
 
+    def latest_event_at(self) -> str | None:
+        row = self.conn.execute(
+            """
+            SELECT occurred_at
+            FROM raw_events
+            ORDER BY occurred_at DESC
+            LIMIT 1
+            """
+        ).fetchone()
+        return row[0] if row and row[0] else None
+
     # ── 内部辅助 ──
 
     def _insert_label(self, executor, label: dict, replace: bool = False) -> None:

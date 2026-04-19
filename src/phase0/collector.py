@@ -25,6 +25,10 @@ from pathlib import Path
 import win32gui
 import win32process
 import psutil
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import collector_control
 
 # ──────────────────────────────────────────────────────────────
 # 配置常量
@@ -120,11 +124,27 @@ def collect(duration_sec: int = 60):
     prev_display_key = None
 
     try:
+        last_heartbeat_time = 0
         with open(log_path, "a", encoding="utf-8") as f:
             while True:
                 # 时长控制
                 if duration_sec > 0 and (time.time() - start_time) >= duration_sec:
                     break
+                    
+                now_ts = time.time()
+                if now_ts - last_heartbeat_time >= 1.5:
+                    collector_control.update_heartbeat()
+                    last_heartbeat_time = now_ts
+                    
+                state = collector_control.get_state()
+                if state.get("shutdown_requested"):
+                    print("\n[收到外界停止挂起请求]，退出当次采集...")
+                    break
+                    
+                if not state.get("is_collecting", True):
+                    # 假采集，实质在空转
+                    time.sleep(POLL_INTERVAL_SEC)
+                    continue
 
                 now = datetime.datetime.now()
                 idle_sec = get_idle_seconds()

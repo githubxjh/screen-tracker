@@ -91,6 +91,34 @@ export class ScreenTrackerApi {
     return this.request("/health", { method: "GET" });
   }
 
+  async getCollectorStatus() {
+    return this.request("/mcp/collector/status", { method: "GET" });
+  }
+
+  async startCollector(startDaemon, token = "") {
+    const bearerToken = String(token || this.getToken()).trim();
+    if (!bearerToken) {
+      throw new ApiError("需要本地 Token 以操作守护进程。", { code: "TOKEN_REQUIRED", status: 401 });
+    }
+    return this.request("/mcp/collector/start", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${bearerToken}` },
+      body: { options: { start_daemon: startDaemon } }
+    });
+  }
+
+  async stopCollector(shutdownDaemon, token = "") {
+    const bearerToken = String(token || this.getToken()).trim();
+    if (!bearerToken) {
+      throw new ApiError("需要本地 Token 以操作守护进程。", { code: "TOKEN_REQUIRED", status: 401 });
+    }
+    return this.request("/mcp/collector/stop", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${bearerToken}` },
+      body: { options: { shutdown_daemon: shutdownDaemon } }
+    });
+  }
+
   async listSessions(timeRange) {
     return this.request("/mcp/sessions/list", {
       method: "POST",
@@ -268,6 +296,18 @@ export class DemoScreenTrackerApi {
 
   async health() {
     return clonePayload(this.demoData.health);
+  }
+
+  async getCollectorStatus() {
+    return { daemon_running: false, is_collecting: false, shutdown_requested: false };
+  }
+
+  async startCollector() {
+    throw new ApiError("演示模式不支持", { status: 403, code: "WRITE_DISABLED" });
+  }
+
+  async stopCollector() {
+    throw new ApiError("演示模式不支持", { status: 403, code: "WRITE_DISABLED" });
   }
 
   async listSessions(timeRange) {

@@ -69,7 +69,17 @@
           </div>
 
           <div class="hero-status">
-            <span id="healthStatus" class="status-pill is-offline">后端未连接</span>
+            <div class="collector-dashboard">
+              <div class="collector-status-group">
+                <span id="healthStatus" class="status-pill is-offline">后端未连接</span>
+                <span id="collectorStatus" class="status-pill is-unknown">采集状态未知</span>
+              </div>
+              <div id="collectorControls" class="collector-controls hidden">
+                <button id="startCollectorButton" class="button button-small" type="button">开启采集</button>
+                <button id="pauseCollectorButton" class="button button-small button-secondary" type="button">暂停</button>
+                <button id="stopDaemonButton" class="button button-small button-danger-soft" type="button" title="彻底关闭守护进程">关闭服务</button>
+              </div>
+            </div>
             <p class="muted">点击时间线色块可加载详情</p>
           </div>
         </section>
@@ -245,9 +255,15 @@
             <div class="settings-note-card">
               <p class="settings-note-title">当前说明</p>
               <p class="muted">
-                已落地的提醒类型包括“娱乐偏航提醒”和“连续工作提醒”。“项目归属提醒”预设会跟随档位保存，
-                但仍需后端会话的项目归属链路完全接通后才会实际触发。
+                当前档位会保存到本机 `data/reminder_config.json`。首次在当前浏览器保存提醒设置时，需要输入一次
+                `data/.local_token` 中的本地 Token；保存后浏览器会记住这次授权。
               </p>
+              <p class="muted">
+                已落地的提醒类型包括“娱乐偏航提醒”和“连续工作提醒”。“项目归属提醒”预设会跟随档位保存，
+                但仍需后端会话的项目归属链路完全接通后才会实际触发。建议固定通过
+                <code>http://127.0.0.1:5000/ui/index.html</code> 访问，避免和 <code>localhost</code> 分成两个浏览器站点。
+              </p>
+              <button id="clearReminderTokenButton" class="button button-secondary" type="button">清除当前浏览器中的 Token</button>
             </div>
           </div>
 
@@ -283,12 +299,40 @@
           </label>
 
           <p class="form-note">
-            首次提交会要求输入 `data/.local_token` 中的本地 Token，随后保存在浏览器本地。
+            首次提交会要求输入 `data/.local_token` 中的本地 Token，随后保存在当前浏览器本地。建议固定通过
+            `http://127.0.0.1:5000/ui/index.html` 访问，避免 `localhost` 和 `127.0.0.1` 互不共享授权。
           </p>
 
           <div class="form-actions">
             <button id="clearTokenButton" class="button button-secondary" type="button">清除已保存 Token</button>
             <button class="button" type="submit">确认修正</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div id="localTokenModal" class="modal hidden" aria-hidden="true">
+      <div class="modal-card auth-modal-card">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">本地写入授权</p>
+            <h2 id="localTokenModalTitle">继续写入操作</h2>
+          </div>
+          <button id="closeLocalTokenModalButton" class="button button-secondary" type="button">关闭</button>
+        </div>
+
+        <form id="localTokenForm" class="form-grid">
+          <p id="localTokenModalDescription" class="form-note"></p>
+          <ul id="localTokenHelpList" class="auth-help-list"></ul>
+
+          <label class="field field-full">
+            <span id="localTokenFieldLabel">本地 Token</span>
+            <input id="localTokenInput" type="password" autocomplete="off" spellcheck="false" />
+          </label>
+
+          <div class="form-actions">
+            <button id="localTokenCancelButton" class="button button-secondary" type="button">取消</button>
+            <button id="localTokenSubmitButton" class="button" type="submit">继续</button>
           </div>
         </form>
       </div>

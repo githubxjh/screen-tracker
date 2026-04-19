@@ -1,5 +1,5 @@
 {
-    "active_level": "standard",
+    "active_level": "strict",
     "levels": {
         "loose": {
             "drift_reminder": {

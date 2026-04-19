@@ -106,6 +106,17 @@
 - `ui/js/api.js`：新增提醒配置读写 API 封装，演示模式下只读
 - `tests/test_mcp_api.py`、`tests/test_reminder_engine.py`、`tests/ui/api.test.js`：已补充提醒配置相关测试
 
+## 2026-04-19 补充：提醒设置授权 UX 已收敛
+
+- 保持原有 Bearer token 写入边界，不新增 `unlock + Cookie` 方案
+- `ui/index.html` + `ui/js/app.js`：首次写入不再使用浏览器原始 `window.prompt`，改为站内“本地写入授权”弹层
+- `ui/js/local-auth.js`：新增本地 Token 授权说明文案与统一推荐入口常量
+- 设置页与标签修正说明已补充：
+  - 档位会持久化保存
+  - Token 只需在当前浏览器首次输入一次
+  - 推荐固定通过 `http://127.0.0.1:5000/ui/index.html` 访问
+- 设置页新增“清除当前浏览器中的 Token”入口，便于用户自行重置本地授权状态
+
 ### 本轮验证
 - `& "D:\anaconda\envs\screen-tracker\python.exe" -m pytest tests/test_mcp_api.py tests/test_reminder_engine.py tests/test_ui_js.py -v`
   - 结果：15 passed
@@ -113,7 +124,42 @@
   - 结果：passed
 - `node --check ui/js/app.js`
   - 结果：passed
+- `node --check ui/js/local-auth.js`
+  - 结果：passed
+
+## 2026-04-19 补充：顶部状态已拆为“后端”与“采集”
+
+- `src/mcp_server.py` + `src/storage.py`：
+  - `/health` 现在额外返回 `latest_event_at`
+- `ui/index.html` + `ui/js/app.js`：
+  - 顶部状态从单一“后端在线/未连接”拆成两枚状态胶囊
+  - 第一枚表示后端可达性：`后端在线 / 后端未连接`
+  - 第二枚表示采集活跃度：`采集中 / 采集未运行 / 采集状态未知`
+- `ui/js/backend-status.js`：
+  - 新增基于 `latest_event_at` 与 `server_time` 的采集状态推导逻辑
+  - 当前使用 15 分钟窗口作为“最近仍在采集中”的启发式阈值，对齐默认 10 分钟 daemon 周期
+- 当前边界：
+  - “采集中”不是严格的进程检测，而是“最近有新事件入库”的启发式判断
+  - 若 daemon 改为明显长于 15 分钟的周期，状态判断可能偏保守
 
 ### 当前残余边界
 - 提醒设置当前只支持 `loose / standard / strict` 三档切换，不支持自定义秒数
 - `project_assign_prompt` 预设已展示并随档位保存，但后端触发逻辑仍是预留状态
+
+## 2026-04-19 补充：采集系统“受控空转”控制已落地
+
+- `src/collector_control.py`：新增轻量级状态共享层，利用 `data/collector_state.json` 替代强杀进程。
+- `src/daemon.py` + `src/phase0/collector.py`：
+  - 接入心跳补丁（1.5s/次），UI 可精确判定后端存活。
+  - 支持 `is_collecting` 业务开关：当暂停时，Win32 采集循环进入空转，CPU 占用极低。
+  - 支持 `shutdown_requested` 信号：实现秒级的优雅退出。
+- `src/mcp_server.py`：
+  - 新增 `/mcp/collector/status`（状态详情）、`/start`（受控拉起/恢复）、`/stop`（暂停/关停）。
+  - 支持 `start_daemon: true`：当后端检测到守护进程不在跑时，可从网页端受控地冷启动后台服务。
+- `ui/index.html` + `ui/js/app.js`：
+  - 顶部 Hero 区状态胶囊由“启发式”全面升级为“基于心跳与开关位的精确状态”。
+  - 增加“开启采集”、“暂停采集”、“彻底关闭后台服务”三个控制入口。
+  - 启动/停止动作已整合原有 `local_token` 授权流。
+- **本轮验证**：
+  - `& "D:\anaconda\envs\screen-tracker\python.exe" -m pytest tests/test_collector_control.py tests/test_mcp_collector.py -v`
+  - 结果：10 passed (5 unit, 5 integration)

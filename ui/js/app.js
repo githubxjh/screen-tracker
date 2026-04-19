@@ -1,5 +1,7 @@
 import { ApiError, createScreenTrackerApi, resolveRuntimeMode } from "./api.js";
+import { deriveCollectorStatus } from "./backend-status.js";
 import { SHORT_SESSION_DEMO_DATE_KEY } from "./demo-short-sessions.js";
+import { buildLocalTokenDialogCopy, LOCAL_UI_ENTRY_URL } from "./local-auth.js";
 import {
   DEFAULT_MEDIUM_SEGMENT_STRATEGY,
   MEDIUM_SEGMENT_STRATEGY_OPTIONS,
@@ -74,6 +76,8 @@ const REMINDER_TYPE_META = {
 
 const VIEW_SCOPES = ["today", "stats", "settings"];
 const dom = {};
+let localTokenRequestResolver = null;
+let localTokenReturnFocus = null;
 
 document.addEventListener("DOMContentLoaded", () => {
   bindDom();
@@ -105,6 +109,7 @@ function bindDom() {
     reminderLevelCards: document.querySelector("#reminderLevelCards"),
     reloadReminderSettingsButton: document.querySelector("#reloadReminderSettingsButton"),
     saveReminderSettingsButton: document.querySelector("#saveReminderSettingsButton"),
+    clearReminderTokenButton: document.querySelector("#clearReminderTokenButton"),
     pageTitle: document.querySelector("#pageTitle"),
     pageSubtitle: document.querySelector("#pageSubtitle"),
     comparisonBadge: document.querySelector("#comparisonBadge"),
@@ -113,6 +118,11 @@ function bindDom() {
     todayButton: document.querySelector("#todayButton"),
     refreshButton: document.querySelector("#refreshButton"),
     healthStatus: document.querySelector("#healthStatus"),
+    collectorStatus: document.querySelector("#collectorStatus"),
+    collectorControls: document.querySelector("#collectorControls"),
+    startCollectorButton: document.querySelector("#startCollectorButton"),
+    pauseCollectorButton: document.querySelector("#pauseCollectorButton"),
+    stopDaemonButton: document.querySelector("#stopDaemonButton"),
     totalDuration: document.querySelector("#totalDuration"),
     sessionCount: document.querySelector("#sessionCount"),
     timelineRoot: document.querySelector("#timelineRoot"),
@@ -141,6 +151,16 @@ function bindDom() {
     labelInput: document.querySelector("#labelInput"),
     reasonInput: document.querySelector("#reasonInput"),
     clearTokenButton: document.querySelector("#clearTokenButton"),
+    localTokenModal: document.querySelector("#localTokenModal"),
+    localTokenForm: document.querySelector("#localTokenForm"),
+    localTokenModalTitle: document.querySelector("#localTokenModalTitle"),
+    localTokenModalDescription: document.querySelector("#localTokenModalDescription"),
+    localTokenHelpList: document.querySelector("#localTokenHelpList"),
+    localTokenFieldLabel: document.querySelector("#localTokenFieldLabel"),
+    localTokenInput: document.querySelector("#localTokenInput"),
+    localTokenCancelButton: document.querySelector("#localTokenCancelButton"),
+    localTokenCloseButton: document.querySelector("#closeLocalTokenModalButton"),
+    localTokenSubmitButton: document.querySelector("#localTokenSubmitButton"),
     searchInput: document.querySelector("#searchInput"),
     filterSelect: document.querySelector("#filterSelect"),
     timelineStrategyButtons: document.querySelectorAll("[data-medium-strategy]"),
@@ -178,9 +198,14 @@ function bindEvents() {
   dom.closeCorrectionButton.addEventListener("click", closeCorrectionModal);
 
   dom.clearTokenButton.addEventListener("click", () => {
-    api.clearToken();
-    showBanner("已清除浏览器中保存的 Token。", "info");
+    clearSavedLocalToken();
   });
+
+  if (dom.clearReminderTokenButton) {
+    dom.clearReminderTokenButton.addEventListener("click", () => {
+      clearSavedLocalToken();
+    });
+  }
 
   dom.categorySelect.addEventListener("change", () => {
     const meta = getCategoryMeta(dom.categorySelect.value);
@@ -194,6 +219,33 @@ function bindEvents() {
       closeCorrectionModal();
     }
   });
+
+  if (dom.localTokenModal) {
+    dom.localTokenModal.addEventListener("click", (event) => {
+      if (event.target === dom.localTokenModal) {
+        settleLocalTokenRequest("");
+      }
+    });
+  }
+
+  if (dom.localTokenCloseButton) {
+    dom.localTokenCloseButton.addEventListener("click", () => {
+      settleLocalTokenRequest("");
+    });
+  }
+
+  if (dom.localTokenCancelButton) {
+    dom.localTokenCancelButton.addEventListener("click", () => {
+      settleLocalTokenRequest("");
+    });
+  }
+
+  if (dom.localTokenForm) {
+    dom.localTokenForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      settleLocalTokenRequest(dom.localTokenInput.value);
+    });
+  }
 
   dom.correctionForm.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -247,6 +299,16 @@ function bindEvents() {
     state.filterCategory = event.target.value;
     applyFilters();
   });
+
+  if (dom.startCollectorButton) {
+    dom.startCollectorButton.addEventListener("click", () => handleCollectorAction("start"));
+  }
+  if (dom.pauseCollectorButton) {
+    dom.pauseCollectorButton.addEventListener("click", () => handleCollectorAction("pause"));
+  }
+  if (dom.stopDaemonButton) {
+    dom.stopDaemonButton.addEventListener("click", () => handleCollectorAction("stop"));
+  }
 
   for (const button of dom.timelineStrategyButtons) {
     button.addEventListener("click", () => {
@@ -313,7 +375,11 @@ function renderDateHeader() {
 
 function applyModeNotice() {
   if (window.location.protocol === "file:") {
-    showModeNotice("当前页面是通过 file:// 打开的。由于后端未启用 CORS，请改用 http://127.0.0.1:5000/ui/index.html 访问。");
+    showModeNotice(`当前页面是通过 file:// 打开的。由于后端未启用 CORS，请改用 ${LOCAL_UI_ENTRY_URL} 访问。`);
+    return;
+  }
+  if (window.location.hostname === "localhost") {
+    showModeNotice(`当前通过 localhost 访问。为避免和 127.0.0.1 分成两个浏览器站点，建议固定使用 ${LOCAL_UI_ENTRY_URL}。`);
     return;
   }
   if (state.runtimeMode.isDemo) {
@@ -376,19 +442,76 @@ async function refreshDashboard({ keepSelection = state.selectedSessionId } = {}
 
 async function refreshHealth() {
   try {
-    await api.health();
+    const [health, collector] = await Promise.all([
+      api.health(),
+      state.runtimeMode.isDemo ? Promise.resolve(null) : api.getCollectorStatus()
+    ]);
+
     if (state.runtimeMode.isDemo) {
       dom.healthStatus.textContent = "演示模式";
       dom.healthStatus.className = "status-pill is-demo";
+      dom.collectorStatus.textContent = "演示数据";
+      dom.collectorStatus.className = "status-pill is-demo";
+      dom.collectorControls.classList.add("hidden");
       return;
     }
+
     dom.healthStatus.textContent = "后端在线";
     dom.healthStatus.className = "status-pill is-online";
-  } catch {
+
+    const collectorStatus = deriveCollectorStatus(collector);
+    dom.collectorStatus.textContent = collectorStatus.label;
+    dom.collectorStatus.className = collectorStatus.className;
+
+    // 更新按钮显示
+    dom.collectorControls.classList.remove("hidden");
+    const isRunning = collector?.daemon_running && collector?.is_collecting;
+    const isPaused = collector?.daemon_running && !collector?.is_collecting;
+    const isStopped = !collector?.daemon_running;
+
+    dom.startCollectorButton.classList.toggle("hidden", isRunning);
+    dom.pauseCollectorButton.classList.toggle("hidden", isPaused || isStopped);
+    dom.stopDaemonButton.classList.toggle("hidden", isStopped);
+
+  } catch (err) {
     dom.healthStatus.textContent = "后端未连接";
     dom.healthStatus.className = "status-pill is-offline";
+    dom.collectorStatus.textContent = "采集状态未知";
+    dom.collectorStatus.className = "status-pill is-unknown";
+    dom.collectorControls.classList.add("hidden");
   }
 }
+
+async function handleCollectorAction(action) {
+  if (state.runtimeMode.isDemo) return;
+
+  try {
+    const token = await ensureLocalToken("collector_control", "操作已取消：未提供本地 Token。");
+    if (!token) return;
+
+    if (action === "start") {
+      // 开启采集逻辑
+      const status = await api.getCollectorStatus();
+      const needsLaunch = !status.daemon_running;
+      await api.startCollector(needsLaunch, token);
+      showBanner(needsLaunch ? "正在启动守护进程并开启采集..." : "已开启采集。", "info");
+    } else if (action === "pause") {
+      // 仅暂停
+      await api.stopCollector(false, token);
+      showBanner("采集已暂停（空转中）。", "info");
+    } else if (action === "stop") {
+      // 彻底关闭进程
+      if (confirm("确定要关闭后台守护程序吗？关闭后将停止记录，直到下次手动开启。")) {
+        await api.stopCollector(true, token);
+        showBanner("已发出停止请求，由于心跳周期，状态可能几秒后更新。", "info");
+      }
+    }
+    await refreshHealth();
+  } catch (error) {
+    showBanner(getErrorMessage(error), "error");
+  }
+}
+
 
 async function loadDayData(preferredSessionId = "") {
   setLoading(true);
@@ -720,14 +843,81 @@ function closeCorrectionModal() {
   dom.openCorrectionButton.focus();
 }
 
-async function ensureLocalToken(promptMessage, cancelMessage) {
+function clearSavedLocalToken() {
+  api.clearToken();
+  syncLocalTokenUi();
+  showBanner("已清除当前浏览器中保存的 Token。", "info");
+}
+
+function syncLocalTokenUi() {
+  if (state.reminderConfig) {
+    renderReminderSettingsSummary();
+  }
+}
+
+function openLocalTokenModal(actionKey) {
+  if (!dom.localTokenModal) {
+    return Promise.resolve("");
+  }
+
+  const copy = buildLocalTokenDialogCopy(actionKey);
+  dom.localTokenModalTitle.textContent = copy.title;
+  dom.localTokenModalDescription.textContent = copy.description;
+  dom.localTokenFieldLabel.textContent = copy.fieldLabel;
+  dom.localTokenInput.placeholder = copy.placeholder;
+  dom.localTokenInput.value = "";
+  dom.localTokenSubmitButton.textContent = copy.submitLabel;
+  dom.localTokenHelpList.innerHTML = "";
+
+  for (const item of copy.helpItems) {
+    const line = document.createElement("li");
+    line.textContent = item;
+    dom.localTokenHelpList.append(line);
+  }
+
+  localTokenReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  dom.localTokenModal.classList.remove("hidden");
+  dom.localTokenModal.setAttribute("aria-hidden", "false");
+  window.setTimeout(() => {
+    dom.localTokenInput.focus();
+    dom.localTokenInput.select();
+  }, 0);
+
+  return new Promise((resolve) => {
+    localTokenRequestResolver = resolve;
+  });
+}
+
+function settleLocalTokenRequest(value) {
+  if (!dom.localTokenModal || !localTokenRequestResolver) {
+    return;
+  }
+
+  const resolver = localTokenRequestResolver;
+  localTokenRequestResolver = null;
+  const nextValue = String(value || "").trim();
+
+  dom.localTokenModal.classList.add("hidden");
+  dom.localTokenModal.setAttribute("aria-hidden", "true");
+
+  const focusTarget = localTokenReturnFocus;
+  localTokenReturnFocus = null;
+  if (focusTarget?.focus) {
+    focusTarget.focus();
+  }
+
+  resolver(nextValue);
+}
+
+async function ensureLocalToken(actionKey, cancelMessage) {
   let token = api.getToken();
   if (token) {
     return token;
   }
 
-  token = window.prompt(promptMessage, "") || "";
+  token = await openLocalTokenModal(actionKey);
   token = api.setToken(token);
+  syncLocalTokenUi();
   if (!token) {
     showBanner(cancelMessage, "info");
     return "";
@@ -751,10 +941,7 @@ async function submitCorrection() {
     reason: dom.reasonInput.value.trim() || "用户手动修正",
   };
 
-  const token = await ensureLocalToken(
-    "请输入 data/.local_token 中的本地 Token，用于写入标签修正：",
-    "标签修正已取消：未提供本地 Token。",
-  );
+  const token = await ensureLocalToken("label_correction", "标签修正已取消：未提供本地 Token。");
   if (!token) {
     return;
   }
@@ -767,6 +954,7 @@ async function submitCorrection() {
   } catch (error) {
     if (error instanceof ApiError && (error.code === "UNAUTHORIZED_CALLER" || error.code === "TOKEN_REQUIRED")) {
       api.clearToken();
+      syncLocalTokenUi();
     }
     showBanner(getErrorMessage(error), "error");
   }
@@ -809,6 +997,7 @@ function renderReminderSettingsSummary() {
   const activeMeta = getReminderLevelMeta(activeLevel);
   const pendingMeta = getReminderLevelMeta(pendingLevel);
   const changed = activeLevel !== pendingLevel;
+  const hasToken = Boolean(api.getToken());
 
   dom.reminderSettingsSummary.innerHTML = `
     <p class="settings-note-title">当前已生效档位</p>
@@ -821,6 +1010,10 @@ function renderReminderSettingsSummary() {
     <div class="settings-summary-row">
       <span>状态</span>
       <strong>${changed ? "有未保存更改" : "已与后端同步"}</strong>
+    </div>
+    <div class="settings-summary-row">
+      <span>本浏览器写入授权</span>
+      <strong>${hasToken ? "已保存，可直接写入" : "首次保存时需输入 Token"}</strong>
     </div>
   `;
 }
@@ -969,10 +1162,7 @@ async function saveReminderSettings() {
     return;
   }
 
-  const token = await ensureLocalToken(
-    "请输入 data/.local_token 中的本地 Token，用于保存提醒设置：",
-    "提醒设置保存已取消：未提供本地 Token。",
-  );
+  const token = await ensureLocalToken("reminder_settings", "提醒设置保存已取消：未提供本地 Token。");
   if (!token) {
     return;
   }
@@ -988,6 +1178,7 @@ async function saveReminderSettings() {
   } catch (error) {
     if (error instanceof ApiError && (error.code === "UNAUTHORIZED_CALLER" || error.code === "TOKEN_REQUIRED")) {
       api.clearToken();
+      syncLocalTokenUi();
     }
     showBanner(getErrorMessage(error), "error");
   } finally {
@@ -1170,10 +1361,7 @@ function renderReminders(reminders) {
 }
 
 async function respondReminder(interventionId, responseValue) {
-  const token = await ensureLocalToken(
-    "请输入 data/.local_token 中的本地 Token，用于响应提醒：",
-    "响应提醒已取消：未提供本地 Token。",
-  );
+  const token = await ensureLocalToken("intervention_response", "响应提醒已取消：未提供本地 Token。");
   if (!token) {
     return;
   }
@@ -1184,6 +1372,7 @@ async function respondReminder(interventionId, responseValue) {
   } catch (error) {
     if (error instanceof ApiError && (error.code === "UNAUTHORIZED_CALLER" || error.code === "TOKEN_REQUIRED")) {
       api.clearToken();
+      syncLocalTokenUi();
     }
     showBanner(getErrorMessage(error), "error");
   }

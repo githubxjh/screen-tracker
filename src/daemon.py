@@ -35,6 +35,7 @@ from phase0.session_engine import run as run_sessions
 from phase0.label_engine   import run as run_labels
 from storage               import Database
 from reminder_engine       import evaluate as evaluate_reminders
+import collector_control
 
 # ──────────────────────────────────────────────────────────────
 # 配置
@@ -152,9 +153,17 @@ def main(cycle_min: int):
     logger.info(f"  日志目录: {LOG_DIR}")
     logger.info("=" * 50)
 
+    # 启动时重置外部请求的关闭标记，并设定为采集中
+    collector_control.update_state({"shutdown_requested": False, "is_collecting": True})
+
     cycle_num = 0
 
     while not _stop_event.is_set():
+        state = collector_control.get_state()
+        if state.get("shutdown_requested"):
+            logger.info("检测到网页端 shutdown_requested 信号，系统安全退出。")
+            break
+
         # 可能跨天，每次recalc日期
         date_str = datetime.date.today().strftime("%Y-%m-%d")
         ev_path  = LOG_DIR / f"events_{date_str}.jsonl"
