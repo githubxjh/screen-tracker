@@ -1383,12 +1383,39 @@ p, h1, h2, h3 {
   justify-content: flex-start;
 }
 
+.reminder-debug-lab {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: linear-gradient(180deg, #FFFDF7 0%, #FFFFFF 100%);
+  box-shadow: var(--shadow-sm);
+}
+
+.reminder-debug-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+}
+
+.reminder-debug-hint-field {
+  justify-content: flex-start;
+}
+
+.reminder-debug-hint-field .form-note {
+  margin: 0;
+}
+
 @media (max-width: 1180px) {
   .settings-overview {
     grid-template-columns: 1fr;
   }
 
   .reminder-level-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .reminder-debug-grid {
     grid-template-columns: 1fr;
   }
 }

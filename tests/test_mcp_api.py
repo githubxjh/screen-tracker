@@ -248,6 +248,14 @@ class TestUiHosting:
         assert response.status_code == 200
         assert "ScreenTracker".encode("utf-8") in response.data
 
+    def test_ui_index_contains_reminder_debug_lab(self, client):
+        response = client.get("/ui/index.html")
+
+        assert response.status_code == 200
+        assert b"reminderDebugLab" in response.data
+        assert b"triggerReminderDebugButton" in response.data
+        assert b"refreshReminderListButton" in response.data
+
 
 class TestReminderConfigApi:
     def test_get_reminder_config_returns_default_levels(self, client, workspace_tmpdir, monkeypatch):
@@ -298,3 +306,125 @@ class TestReminderConfigApi:
 
         assert response.status_code == 400
         assert response.get_json()["error"]["code"] == "INVALID_ARGUMENT"
+
+
+class TestReminderDebugTriggerApi:
+    def test_trigger_debug_continue_tracking_creates_pending_intervention(self, client):
+        response = client.post(
+            "/mcp/reminders/debug/trigger",
+            json={
+                "session_id": "ses_20260411_010",
+                "intervention_type": "continue_tracking",
+                "trigger_reason": "调试触发：验证轻提醒视觉效果",
+                "send_toast": False,
+            },
+            headers=auth_headers(),
+        )
+
+        assert response.status_code == 201
+        payload = response.get_json()
+        assert payload["created"] is True
+        assert payload["debug"] is True
+        assert payload["intervention_type"] == "continue_tracking"
+        assert payload["session_id"] == "ses_20260411_010"
+
+        pending = client.post(
+            "/mcp/interventions/list",
+            json={"filters": {"pending_only": True, "types": ["continue_tracking"]}},
+        )
+        pending_payload = pending.get_json()
+
+        assert pending.status_code == 200
+        assert pending_payload["total"] == 1
+        assert pending_payload["items"][0]["generated_rule_id"] == "debug_manual_trigger"
+        assert pending_payload["items"][0]["response_payload"]["debug"] is True
+        assert pending_payload["items"][0]["response"] is None
+
+    def test_trigger_debug_drift_reminder_creates_pending_intervention(self, client):
+        response = client.post(
+            "/mcp/reminders/debug/trigger",
+            json={
+                "session_id": "ses_20260411_010",
+                "intervention_type": "drift_reminder",
+            },
+            headers=auth_headers(),
+        )
+
+        assert response.status_code == 201
+        payload = response.get_json()
+        assert payload["created"] is True
+        assert payload["debug"] is True
+        assert payload["intervention_type"] == "drift_reminder"
+
+    def test_trigger_debug_requires_auth(self, client):
+        response = client.post(
+            "/mcp/reminders/debug/trigger",
+            json={
+                "session_id": "ses_20260411_010",
+                "intervention_type": "continue_tracking",
+            },
+        )
+
+        assert response.status_code == 401
+        assert response.get_json()["error"]["code"] == "UNAUTHORIZED_CALLER"
+
+    def test_trigger_debug_rejects_unknown_session(self, client):
+        response = client.post(
+            "/mcp/reminders/debug/trigger",
+            json={
+                "session_id": "ses_missing",
+                "intervention_type": "continue_tracking",
+            },
+            headers=auth_headers(),
+        )
+
+        assert response.status_code == 404
+        assert response.get_json()["error"]["code"] == "SESSION_NOT_FOUND"
+
+    def test_trigger_debug_rejects_unknown_intervention_type(self, client):
+        response = client.post(
+            "/mcp/reminders/debug/trigger",
+            json={
+                "session_id": "ses_20260411_010",
+                "intervention_type": "project_assign_prompt",
+            },
+            headers=auth_headers(),
+        )
+
+        assert response.status_code == 400
+        assert response.get_json()["error"]["code"] == "INVALID_ARGUMENT"
+
+    def test_triggered_debug_intervention_can_be_responded_and_removed_from_pending(self, client):
+        created = client.post(
+            "/mcp/reminders/debug/trigger",
+            json={
+                "session_id": "ses_20260411_010",
+                "intervention_type": "continue_tracking",
+                "send_toast": False,
+            },
+            headers=auth_headers(),
+        )
+        created_payload = created.get_json()
+
+        pending_before = client.post(
+            "/mcp/interventions/list",
+            json={"filters": {"pending_only": True, "types": ["continue_tracking"]}},
+        )
+        assert pending_before.get_json()["total"] == 1
+
+        responded = client.post(
+            "/mcp/interventions/respond",
+            json={
+                "intervention_id": created_payload["intervention_id"],
+                "response": "dismissed",
+            },
+            headers=auth_headers(),
+        )
+
+        assert responded.status_code == 200
+
+        pending_after = client.post(
+            "/mcp/interventions/list",
+            json={"filters": {"pending_only": True, "types": ["continue_tracking"]}},
+        )
+        assert pending_after.get_json()["total"] == 0

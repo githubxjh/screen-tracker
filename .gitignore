@@ -26,5 +26,9 @@ Thumbs.db
 .idea/
 *.swp
 
+# Test temp artifacts
+tests/_tmp_pytest/
+.pytest_cache/
+
 # Local git worktrees
 .worktrees/

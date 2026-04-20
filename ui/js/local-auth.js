@@ -17,6 +17,11 @@ const LOCAL_TOKEN_DIALOG_COPY = {
     submitLabel: "继续",
     description: `提醒响应会记录到本地提醒历史中。首次写入授权需要输入 ${LOCAL_TOKEN_PATH} 中的本地 Token。`,
   },
+  reminder_debug: {
+    title: "触发调试提醒",
+    submitLabel: "触发并继续",
+    description: `调试提醒会写入真实本地提醒历史，方便你立刻查看效果。首次写入授权需要输入 ${LOCAL_TOKEN_PATH} 中的本地 Token。`,
+  },
   collector_control: {
     title: "变更采集状态",
     submitLabel: "确认变更",
@@ -37,7 +42,7 @@ export function buildLocalTokenDialogCopy(actionKey) {
     fieldLabel: "本地 Token",
     placeholder: "粘贴 data/.local_token 中的内容",
     helpItems: [
-      "这串 Token 只需在当前浏览器首次输入一次，之后会缓存在浏览器本地。",
+      "这串 Token 只需在当前浏览器首次输入一次，之后会缓存到浏览器本地。",
       `建议固定通过 ${LOCAL_UI_ENTRY_URL} 打开页面，避免 localhost 和 127.0.0.1 被浏览器视为两个站点。`,
       `如果输入后仍提示无权限，请确认复制的是 ${LOCAL_TOKEN_PATH} 文件里的完整内容。`,
     ],

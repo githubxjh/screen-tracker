@@ -268,6 +268,46 @@
           </div>
 
           <div id="reminderLevelCards" class="reminder-level-grid"></div>
+
+          <section id="reminderDebugLab" class="reminder-debug-lab hidden">
+            <div class="section-head">
+              <div>
+                <p class="eyebrow">提醒实验台</p>
+                <h3>一键触发真实提醒效果</h3>
+                <p class="muted">用于在本地真实链路里快速生成待响应提醒，方便直接看 Toast 和页面卡片。</p>
+              </div>
+              <div class="toolbar">
+                <button id="refreshReminderListButton" class="button button-secondary" type="button">刷新提醒</button>
+                <button id="triggerReminderDebugButton" class="button" type="button">一键触发提醒</button>
+              </div>
+            </div>
+
+            <div class="form-grid reminder-debug-grid">
+              <label class="field field-full">
+                <span>选择会话</span>
+                <select id="reminderDebugSessionSelect"></select>
+              </label>
+
+              <label class="field">
+                <span>提醒类型</span>
+                <select id="reminderDebugTypeSelect"></select>
+              </label>
+
+              <div class="field reminder-debug-hint-field">
+                <span>触发说明</span>
+                <p id="reminderDebugHint" class="form-note">选择提醒类型后，这里会显示触发说明。</p>
+              </div>
+
+              <label class="field field-full">
+                <span>调试文案（可选）</span>
+                <textarea
+                  id="reminderDebugReasonInput"
+                  rows="3"
+                  placeholder="留空则使用系统默认调试文案"
+                ></textarea>
+              </label>
+            </div>
+          </section>
         </section>
       </main>
     </div>

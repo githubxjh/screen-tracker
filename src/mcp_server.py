@@ -209,6 +209,80 @@ def update_reminder_config():
     return jsonify(reminder_engine.get_public_config(config))
 
 
+@app.post("/mcp/reminders/debug/trigger")
+def trigger_debug_reminder():
+    err = require_auth()
+    if err:
+        return err
+
+    body = request.get_json(silent=True) or {}
+    session_id = body.get("session_id")
+    intervention_type = body.get("intervention_type")
+    trigger_reason = (body.get("trigger_reason") or "").strip()
+    send_toast = body.get("send_toast", True)
+
+    if not session_id or not intervention_type:
+        return error_resp("INVALID_ARGUMENT", "session_id and intervention_type are required")
+
+    if intervention_type not in reminder_engine.DEBUG_SUPPORTED_TYPES:
+        allowed = ", ".join(reminder_engine.DEBUG_SUPPORTED_TYPES)
+        return error_resp("INVALID_ARGUMENT", f"intervention_type must be one of: {allowed}")
+
+    try:
+        with Database() as db:
+            session_row = db.conn.execute(
+                """
+                SELECT
+                    s.session_id,
+                    s.duration_sec,
+                    l.category_id,
+                    l.label_name
+                FROM behavior_sessions s
+                LEFT JOIN semantic_labels l
+                    ON l.session_id = s.session_id AND l.is_active = 1
+                WHERE s.session_id = ?
+                LIMIT 1
+                """,
+                (session_id,),
+            ).fetchone()
+
+            if not session_row:
+                return error_resp("SESSION_NOT_FOUND", f"{session_id} not found", status=404)
+
+            session = dict(session_row)
+            now = datetime.datetime.now()
+            if not trigger_reason:
+                label_name = session.get("label_name") or session.get("category_id") or "unknown"
+                if intervention_type == "drift_reminder":
+                    trigger_reason = f"调试触发：[{label_name}] 偏航提醒效果预览"
+                else:
+                    trigger_reason = f"调试触发：[{label_name}] 持续记录提醒效果预览"
+
+            should_send_toast = bool(send_toast) and intervention_type == "drift_reminder"
+            intervention = reminder_engine.create_debug_intervention(
+                session_id=session_id,
+                intervention_type=intervention_type,
+                trigger_reason=trigger_reason,
+                now=now,
+                send_toast=should_send_toast,
+            )
+            db.insert_intervention(intervention)
+
+        if should_send_toast:
+            reminder_engine.send_notification(trigger_reason)
+    except Exception as e:
+        return error_resp("BACKEND_UNAVAILABLE", str(e), retryable=True, status=503)
+
+    return jsonify({
+        "created": True,
+        "intervention_id": intervention["intervention_id"],
+        "intervention_type": intervention["intervention_type"],
+        "session_id": intervention["session_id"],
+        "triggered_at": intervention["triggered_at"],
+        "debug": True,
+    }), 201
+
+
 # ── §6.1 list_sessions ───────────────────────────────────────
 
 @app.post("/mcp/sessions/list")

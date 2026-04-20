@@ -220,6 +220,24 @@ export class ScreenTrackerApi {
     });
   }
 
+  async triggerReminderDebug(payload, token = "") {
+    const bearerToken = String(token || this.getToken()).trim();
+    if (!bearerToken) {
+      throw new ApiError("需要本地 Token 才能触发提醒调试。", {
+        code: "TOKEN_REQUIRED",
+        status: 401,
+      });
+    }
+
+    return this.request("/mcp/reminders/debug/trigger", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${bearerToken}`,
+      },
+      body: payload,
+    });
+  }
+
   async request(path, { method = "GET", headers = {}, body } = {}) {
     const requestHeaders = { ...headers };
     if (body !== undefined) {
@@ -368,6 +386,12 @@ export class DemoScreenTrackerApi {
 
   async updateReminderConfig() {
     throw new ApiError("演示模式不支持修改提醒设置。", {
+      code: "WRITE_DISABLED",
+      status: 403,
+    });
+  }
+  async triggerReminderDebug() {
+    throw new ApiError("演示模式不支持调试提醒。", {
       code: "WRITE_DISABLED",
       status: 403,
     });

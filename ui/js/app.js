@@ -3,6 +3,12 @@ import { deriveCollectorStatus } from "./backend-status.js";
 import { SHORT_SESSION_DEMO_DATE_KEY } from "./demo-short-sessions.js";
 import { buildLocalTokenDialogCopy, LOCAL_UI_ENTRY_URL } from "./local-auth.js";
 import {
+  buildReminderDebugRequest,
+  buildReminderDebugSessionOptions,
+  getReminderDebugTypeOptions,
+  shouldShowReminderDebugLab,
+} from "./reminder-debug.js";
+import {
   DEFAULT_MEDIUM_SEGMENT_STRATEGY,
   MEDIUM_SEGMENT_STRATEGY_OPTIONS,
   renderTimeline,
@@ -87,6 +93,7 @@ document.addEventListener("DOMContentLoaded", () => {
   applyComparisonBadge();
   renderDateHeader();
   applyModeNotice();
+  renderReminderDebugLab();
   switchView(state.activeView);
   refreshDashboard();
   setupReminderPolling();
@@ -110,6 +117,13 @@ function bindDom() {
     reloadReminderSettingsButton: document.querySelector("#reloadReminderSettingsButton"),
     saveReminderSettingsButton: document.querySelector("#saveReminderSettingsButton"),
     clearReminderTokenButton: document.querySelector("#clearReminderTokenButton"),
+    reminderDebugLab: document.querySelector("#reminderDebugLab"),
+    reminderDebugSessionSelect: document.querySelector("#reminderDebugSessionSelect"),
+    reminderDebugTypeSelect: document.querySelector("#reminderDebugTypeSelect"),
+    reminderDebugReasonInput: document.querySelector("#reminderDebugReasonInput"),
+    reminderDebugHint: document.querySelector("#reminderDebugHint"),
+    triggerReminderDebugButton: document.querySelector("#triggerReminderDebugButton"),
+    refreshReminderListButton: document.querySelector("#refreshReminderListButton"),
     pageTitle: document.querySelector("#pageTitle"),
     pageSubtitle: document.querySelector("#pageSubtitle"),
     comparisonBadge: document.querySelector("#comparisonBadge"),
@@ -289,6 +303,22 @@ function bindEvents() {
       saveReminderSettings();
     });
   }
+  if (dom.triggerReminderDebugButton) {
+    dom.triggerReminderDebugButton.addEventListener("click", () => {
+      triggerReminderDebug();
+    });
+  }
+  if (dom.refreshReminderListButton) {
+    dom.refreshReminderListButton.addEventListener("click", async () => {
+      await loadReminders({ force: true });
+      showBanner("已刷新今日提醒列表。", "info");
+    });
+  }
+  if (dom.reminderDebugTypeSelect) {
+    dom.reminderDebugTypeSelect.addEventListener("change", () => {
+      updateReminderDebugHint();
+    });
+  }
 
   dom.searchInput.addEventListener("input", (event) => {
     state.searchQuery = event.target.value.trim().toLowerCase();
@@ -425,6 +455,13 @@ function setReminderSettingsLoading(loading) {
     const unchanged = !state.reminderConfig || state.pendingReminderLevel === state.reminderConfig.active_level;
     dom.saveReminderSettingsButton.disabled = loading || state.runtimeMode.isDemo || unchanged;
   }
+  if (dom.triggerReminderDebugButton) {
+    const missingSession = !dom.reminderDebugSessionSelect?.value;
+    dom.triggerReminderDebugButton.disabled = loading || state.runtimeMode.isDemo || missingSession;
+  }
+  if (dom.refreshReminderListButton) {
+    dom.refreshReminderListButton.disabled = loading || state.runtimeMode.isDemo;
+  }
 }
 
 async function refreshDashboard({ keepSelection = state.selectedSessionId } = {}) {
@@ -436,7 +473,7 @@ async function refreshDashboard({ keepSelection = state.selectedSessionId } = {}
   await refreshHealth();
   await loadDayData(keepSelection);
   if (state.activeView === "today") {
-    await loadReminders();
+    await loadReminders({ force: true });
   }
 }
 
@@ -542,6 +579,7 @@ async function loadDayData(preferredSessionId = "") {
 
     state.selectedSessionId = resolveSelectedSessionId(preferredSessionId);
     applyFilters();
+    renderReminderDebugLab();
 
     if (state.selectedSessionId) {
       await loadSessionDetail(state.selectedSessionId);
@@ -556,6 +594,7 @@ async function loadDayData(preferredSessionId = "") {
     renderOverview();
     renderStats();
     applyFilters();
+    renderReminderDebugLab();
     showBanner(getErrorMessage(error), "error");
   } finally {
     setLoading(false);
@@ -975,6 +1014,73 @@ function getReminderTypeMeta(type) {
   };
 }
 
+function updateReminderDebugHint() {
+  if (!dom.reminderDebugHint || !dom.reminderDebugTypeSelect) {
+    return;
+  }
+
+  const selectedType = getReminderDebugTypeOptions().find(
+    (item) => item.id === dom.reminderDebugTypeSelect.value,
+  );
+
+  dom.reminderDebugHint.textContent = selectedType
+    ? selectedType.description
+    : "选择提醒类型后，这里会显示触发说明。";
+}
+
+function renderReminderDebugLab() {
+  if (!dom.reminderDebugLab) {
+    return;
+  }
+
+  const visible = shouldShowReminderDebugLab(state.runtimeMode);
+  dom.reminderDebugLab.classList.toggle("hidden", !visible);
+  if (!visible) {
+    return;
+  }
+
+  if (dom.reminderDebugTypeSelect) {
+    const previousType = dom.reminderDebugTypeSelect.value;
+    dom.reminderDebugTypeSelect.innerHTML = "";
+    for (const option of getReminderDebugTypeOptions()) {
+      const element = document.createElement("option");
+      element.value = option.id;
+      element.textContent = option.label;
+      dom.reminderDebugTypeSelect.append(element);
+    }
+    dom.reminderDebugTypeSelect.value = previousType || getReminderDebugTypeOptions()[0]?.id || "";
+  }
+
+  if (dom.reminderDebugSessionSelect) {
+    const previousSession = dom.reminderDebugSessionSelect.value;
+    const options = buildReminderDebugSessionOptions(state.sessions);
+    dom.reminderDebugSessionSelect.innerHTML = "";
+
+    if (!options.length) {
+      const empty = document.createElement("option");
+      empty.value = "";
+      empty.textContent = "当前日期还没有可用于调试的会话";
+      dom.reminderDebugSessionSelect.append(empty);
+      dom.reminderDebugSessionSelect.value = "";
+      dom.reminderDebugSessionSelect.disabled = true;
+    } else {
+      for (const option of options) {
+        const element = document.createElement("option");
+        element.value = option.value;
+        element.textContent = option.label;
+        dom.reminderDebugSessionSelect.append(element);
+      }
+      dom.reminderDebugSessionSelect.disabled = false;
+      dom.reminderDebugSessionSelect.value = options.some((item) => item.value === previousSession)
+        ? previousSession
+        : options[0].value;
+    }
+  }
+
+  updateReminderDebugHint();
+  setReminderSettingsLoading(false);
+}
+
 function formatReminderThreshold(reminderConfig) {
   if (!reminderConfig?.enabled) {
     return "已关闭";
@@ -1186,6 +1292,52 @@ async function saveReminderSettings() {
   }
 }
 
+async function triggerReminderDebug() {
+  if (state.runtimeMode.isDemo) {
+    showBanner("演示模式不支持调试提醒。", "info");
+    return;
+  }
+
+  const sessionId = dom.reminderDebugSessionSelect?.value || "";
+  const interventionType = dom.reminderDebugTypeSelect?.value || "";
+  if (!sessionId || !interventionType) {
+    showBanner("请先选择一个会话和提醒类型。", "info");
+    return;
+  }
+
+  const typeMeta = getReminderDebugTypeOptions().find((item) => item.id === interventionType);
+  const payload = buildReminderDebugRequest({
+    sessionId,
+    interventionType,
+    triggerReason: dom.reminderDebugReasonInput?.value || "",
+    sendToast: Boolean(typeMeta?.defaultSendToast),
+  });
+
+  const token = await ensureLocalToken("reminder_debug", "调试提醒触发已取消：未提供本地 Token。");
+  if (!token) {
+    return;
+  }
+
+  setReminderSettingsLoading(true);
+
+  try {
+    await api.triggerReminderDebug(payload, token);
+    await loadReminders({ force: true });
+    if (dom.reminderDebugReasonInput) {
+      dom.reminderDebugReasonInput.value = "";
+    }
+    showBanner("已生成调试提醒；如果你当前不在今日页，切回后也会直接看到最新提醒。", "info");
+  } catch (error) {
+    if (error instanceof ApiError && (error.code === "UNAUTHORIZED_CALLER" || error.code === "TOKEN_REQUIRED")) {
+      api.clearToken();
+      syncLocalTokenUi();
+    }
+    showBanner(getErrorMessage(error), "error");
+  } finally {
+    setReminderSettingsLoading(false);
+  }
+}
+
 function createEmptyState(message) {
   const element = document.createElement("div");
   element.className = "empty-state";
@@ -1228,9 +1380,10 @@ function switchView(view) {
   }
   if (view === "settings") {
     loadReminderSettings();
+    renderReminderDebugLab();
   }
   if (view === "today") {
-    loadReminders();
+    loadReminders({ force: true });
   }
 }
 
@@ -1313,13 +1466,17 @@ function setupReminderPolling() {
   setTimeout(loadReminders, 2000);
 }
 
-async function loadReminders() {
-  if (state.activeView !== "today" || !dom.reminderArea) {
+async function loadReminders({ force = false } = {}) {
+  if ((!force && state.activeView !== "today") || !dom.reminderArea) {
     return;
   }
 
   try {
-    const result = await api.listInterventions({ pending_only: true, limit: 5 });
+    const result = await api.listInterventions({
+      pending_only: true,
+      limit: 5,
+      types: ["drift_reminder", "continue_tracking"],
+    });
     renderReminders(result.items || []);
   } catch (error) {
     console.error("加载提醒失败:", error);
@@ -1368,7 +1525,7 @@ async function respondReminder(interventionId, responseValue) {
 
   try {
     await api.respondToIntervention(interventionId, responseValue, token);
-    await loadReminders();
+    await loadReminders({ force: true });
   } catch (error) {
     if (error instanceof ApiError && (error.code === "UNAUTHORIZED_CALLER" || error.code === "TOKEN_REQUIRED")) {
       api.clearToken();

@@ -163,3 +163,31 @@
 - **本轮验证**：
   - `& "D:\anaconda\envs\screen-tracker\python.exe" -m pytest tests/test_collector_control.py tests/test_mcp_collector.py -v`
   - 结果：10 passed (5 unit, 5 integration)
+
+## 2026-04-20 补充：轻提醒可视化测试链路已落地
+
+- `src/mcp_server.py`：新增 `POST /mcp/reminders/debug/trigger`，继续使用现有 `Bearer <LOCAL_TOKEN>` 鉴权；可手动生成真实 `drift_reminder` / `continue_tracking` pending 记录，并返回调试摘要。
+- `src/reminder_engine.py`：新增调试触发 helper，调试记录会写入现有 `interventions` 表并带明确 debug 标记；`drift_reminder` 调试触发可复用现有 toast 路径，`continue_tracking` 仍只走页面卡片。
+- `ui/index.html` + `ui/js/app.js` + `ui/js/api.js` + `ui/js/reminder-debug.js`：设置页新增“提醒实验台”，支持选择会话、提醒类型、可选调试文案、一键触发、立即刷新提醒区，以及显式“刷新提醒”入口；demo 模式下不显示该入口。
+- `ui/js/local-auth.js`：调试触发纳入现有本地 Token 授权文案体系，不新增调试专用授权分支。
+- `tests/test_mcp_api.py` + `tests/ui/*.test.js`：补齐后端接口、前端 API 封装、设置页调试入口与立即刷新行为的自动测试。
+- `tests/conftest.py` + `pyproject.toml`：将 `tmp_path` 接管到仓库内可写临时目录，并关闭 `cacheprovider`，`tests/test_collector_control.py` / `tests/test_mcp_collector.py` 不再因为 Windows 临时目录权限噪音假红。
+
+### 本轮验证（2026-04-20）
+- `node tests/ui/run-tests.js`
+  - 结果：passed
+- `& "D:\anaconda\envs\screen-tracker\python.exe" -m pytest tests/test_mcp_api.py tests/test_reminder_engine.py tests/test_collector_control.py tests/test_mcp_collector.py -v`
+  - 结果：32 passed
+
+### 当前边界
+- 本轮只解决“方便看效果”的验证链路，不改变现有提醒规则判定。
+- `project_assign_prompt` 仍保持“设置可见、后端未生效”的现状。
+## 2026-04-20 补充：ContinueTracking 方向评审包已创建
+
+- 已新增评审包：`需求文档/变更评审/2026-04-20_continue_tracking_direction/`
+- 已完成 `00_提案.md`，主题为：`continue_tracking` 应删除、重命名收敛，还是改成真确认
+- 本轮提案推荐立场：
+  - 默认建议删除当前 `continue_tracking`
+  - 备选为重命名为“长时工作检查点”并保持纯提醒
+  - 明确不推荐改成“继续采集确认”
+- 本轮未改代码、未改主规格书、未改风险报告；当前目标是供至少 2 份独立 AI 评审使用

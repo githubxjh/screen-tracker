@@ -1,43 +1,68 @@
 import assert from "node:assert/strict";
 
 import { deriveCollectorStatus } from "../../ui/js/backend-status.js";
-import { buildLocalTokenDialogCopy, LOCAL_TOKEN_PATH, LOCAL_UI_ENTRY_URL } from "../../ui/js/local-auth.js";
+import {
+  buildLocalTokenDialogCopy,
+  LOCAL_TOKEN_PATH,
+  LOCAL_UI_ENTRY_URL,
+} from "../../ui/js/local-auth.js";
 
 export function runLocalAuthTests() {
-  const reminderCopy = buildLocalTokenDialogCopy("reminder_settings");
-  assert.equal(reminderCopy.title, "保存提醒设置");
-  assert.equal(reminderCopy.submitLabel, "保存并继续");
-  assert.ok(reminderCopy.description.includes("首次写入授权"));
-  assert.ok(reminderCopy.description.includes(LOCAL_TOKEN_PATH));
-  assert.ok(reminderCopy.helpItems.some((item) => item.includes("只需在当前浏览器首次输入一次")));
-  assert.ok(reminderCopy.helpItems.some((item) => item.includes(LOCAL_UI_ENTRY_URL)));
+  const reminderSettingsCopy = buildLocalTokenDialogCopy("reminder_settings");
+  assert.equal(reminderSettingsCopy.title, "保存提醒设置");
+  assert.equal(reminderSettingsCopy.submitLabel, "保存并继续");
+  assert.ok(reminderSettingsCopy.description.includes(LOCAL_TOKEN_PATH));
+  assert.ok(
+    reminderSettingsCopy.helpItems.some((item) => item.includes("只需在当前浏览器首次输入一次")),
+  );
+  assert.ok(
+    reminderSettingsCopy.helpItems.some((item) => item.includes(LOCAL_UI_ENTRY_URL)),
+  );
 
-  const correctionCopy = buildLocalTokenDialogCopy("label_correction");
-  assert.equal(correctionCopy.title, "提交标签修正");
-  assert.ok(correctionCopy.description.includes("标签修正"));
+  const labelCorrectionCopy = buildLocalTokenDialogCopy("label_correction");
+  assert.equal(labelCorrectionCopy.title, "提交标签修正");
+  assert.equal(labelCorrectionCopy.submitLabel, "提交并继续");
+
+  const reminderDebugCopy = buildLocalTokenDialogCopy("reminder_debug");
+  assert.equal(reminderDebugCopy.title, "触发调试提醒");
+  assert.equal(reminderDebugCopy.submitLabel, "触发并继续");
+  assert.ok(reminderDebugCopy.description.includes(LOCAL_TOKEN_PATH));
 
   const fallbackCopy = buildLocalTokenDialogCopy("unknown_action");
   assert.equal(fallbackCopy.title, "继续写入操作");
   assert.equal(fallbackCopy.submitLabel, "继续");
+  assert.ok(fallbackCopy.description.includes(LOCAL_TOKEN_PATH));
+  assert.equal(fallbackCopy.fieldLabel, "本地 Token");
+
+  const unknownStatus = deriveCollectorStatus(null);
+  assert.equal(unknownStatus.kind, "unknown");
+  assert.equal(unknownStatus.className, "status-pill is-unknown");
+
+  const idleStatus = deriveCollectorStatus({ daemon_running: false });
+  assert.equal(idleStatus.kind, "idle");
+  assert.equal(idleStatus.className, "status-pill is-idle");
 
   const runningStatus = deriveCollectorStatus({
-    latest_event_at: "2026-04-19T10:00:00+08:00",
-    server_time: "2026-04-19T10:08:00+08:00",
+    daemon_running: true,
+    is_collecting: true,
+    shutdown_requested: false,
   });
   assert.equal(runningStatus.kind, "running");
-  assert.equal(runningStatus.label, "采集中");
+  assert.equal(runningStatus.className, "status-pill is-running");
 
-  const idleStatus = deriveCollectorStatus({
-    latest_event_at: "2026-04-19T09:00:00+08:00",
-    server_time: "2026-04-19T10:08:00+08:00",
+  const pausedStatus = deriveCollectorStatus({
+    daemon_running: true,
+    is_collecting: false,
+    shutdown_requested: false,
   });
-  assert.equal(idleStatus.kind, "idle");
-  assert.equal(idleStatus.label, "采集未运行");
+  assert.equal(pausedStatus.kind, "paused");
+  assert.equal(pausedStatus.className, "status-pill is-idle");
 
-  const unknownStatus = deriveCollectorStatus({
-    latest_event_at: null,
-    server_time: "2026-04-19T10:08:00+08:00",
+  const shuttingDownStatus = deriveCollectorStatus({
+    daemon_running: true,
+    is_collecting: false,
+    shutdown_requested: true,
   });
-  assert.equal(unknownStatus.kind, "unknown");
-  assert.equal(unknownStatus.label, "采集状态未知");
+  assert.equal(shuttingDownStatus.kind, "unknown");
+  assert.equal(shuttingDownStatus.className, "status-pill is-unknown");
 }

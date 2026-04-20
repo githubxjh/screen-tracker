@@ -86,4 +86,22 @@ export async function runApiMutationTests() {
   assert.equal(body.session_id, "ses_20260411_010");
   assert.equal(body.actor, "user");
   assert.equal(body.changes.replace_category, "learning");
+
+  const debugResult = await api.triggerReminderDebug({
+    session_id: "ses_20260411_010",
+    intervention_type: "continue_tracking",
+    trigger_reason: "调试触发：验证轻提醒视觉效果",
+    send_toast: false,
+  });
+
+  assert.deepEqual(debugResult, { updated: true });
+  assert.equal(capturedRequest.url, "http://127.0.0.1:5000/mcp/reminders/debug/trigger");
+  assert.equal(capturedRequest.options.method, "POST");
+  assert.equal(capturedRequest.options.headers.Authorization, "Bearer test-token");
+
+  const debugBody = JSON.parse(capturedRequest.options.body);
+  assert.equal(debugBody.session_id, "ses_20260411_010");
+  assert.equal(debugBody.intervention_type, "continue_tracking");
+  assert.equal(debugBody.trigger_reason, "调试触发：验证轻提醒视觉效果");
+  assert.equal(debugBody.send_toast, false);
 }
