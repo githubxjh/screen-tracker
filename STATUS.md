@@ -200,3 +200,33 @@
   - 结果：22 passed
 - `node tests/ui/run-tests.js`
   - 结果：passed
+
+## 2026-04-20 补充：AI 感知层授权决策已同步主文档
+
+- 已按 `需求文档/变更评审/2026-04-20_cloud_labeling_api_privacy/99_决策.md` 完成文档同步链：
+  - `00_提案.md` 已吸收阻塞修订与非阻塞采纳项
+  - 主规格书已更新 `§ 2.2`、`§ 2.5`，并新增 `§ 2.6 AI 感知层数据授权框架`
+  - 风险报告已补入“数据出站授权与 provider 边界”决策日志
+  - 待验证清单已补入 `Operational Metadata`、完整 `RawEvent` 原始流、层级 3 provider 开放条件、`PerceptionSequenceView` 实现规范等未锁定项
+- 当前代码现实**没有**新增实现：
+  - 尚未实现云端 AI 感知调用链
+  - 尚未实现 provider 管理或 provider 类型切换
+  - 尚未实现 consent UI 或存量 consent 撤销/重确认
+  - 尚未实现 `PerceptionSequenceView` 生成逻辑
+- 本轮验证为文档级校验，不是代码验证：
+  - 已通过 diff 与文本搜索确认旧表述已从主真相链路中移除
+  - 本轮未运行代码测试
+
+### 当前边界
+
+- `§ 2.6` 只锁定“哪些字段 / 脱敏视图可出站”，**不**锁定：
+  - `Operational Metadata` 的具体保留时长
+  - `PerceptionSequenceView` 的最终 wire shape
+  - 完整 `RawEvent` 原始流的出站能力
+- 层级 3 当前仍是规格决策，不是已实现能力；`V1b` 阶段仅允许官方 provider 是规格边界，不代表当前代码已有 provider 鉴别逻辑
+
+### 下一步入口
+
+1. **【独立实现任务】** 设计并实现 AI 感知层最小 provider 配置、provider 类型区分与 consent 记录模型
+2. **【独立实现任务】** 设计 `PerceptionSequenceView` 的本地生成逻辑与展示/告知口径
+3. **【独立实现任务】** 设计 Tier 重大变化后的 consent 撤销与重新确认流程

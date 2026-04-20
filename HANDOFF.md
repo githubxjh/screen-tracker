@@ -167,3 +167,33 @@
   - 若要理解为什么删掉，先读 `需求文档/变更评审/2026-04-20_continue_tracking_direction/99_决策.md`
   - 不要再把 `continue_tracking` 当作当前系统里的可配置或可调试提醒类型
   - 若发现旧库里仍有 `continue_tracking` 记录，把它们视为历史审计数据，不做迁移删除
+
+## 2026-04-20 补充交接：AI 感知层授权决策已生效
+
+- 已完成：
+  - 已按 `需求文档/变更评审/2026-04-20_cloud_labeling_api_privacy/99_决策.md` 完成文档同步链
+  - `需求文档/第二轮收敛/OpenClaw兼容行为会话记录层实现规格书.md` 已新增 `§ 2.6 AI 感知层数据授权框架`
+  - 主规格已明确：
+    - 授权框架建立在 `§ 2.2` 隐私红线之内
+    - 层级 3 使用 `PerceptionSequenceView`，不是完整 `RawEvent` 原始流
+    - 官方契约拆分为 `User Payload` / `Operational Metadata`
+    - 黑名单命中后强制切段、单独形成不可出站会话
+    - Tier 重大变化需撤销存量 consent 并要求重新确认
+    - 层级 3 在 `V1b` 阶段仅官方 provider 可用，第三方暂限层级 1/2
+  - 风险报告与待验证清单也已同步，不再只有评审包里有结论
+
+- 当前现实边界：
+  - 这轮**只完成文档真相同步**，没有实现云端 AI 感知代码
+  - 当前代码中仍不存在：
+    - provider 管理
+    - consent 记录与撤销流程
+    - `PerceptionSequenceView` 生成逻辑
+    - 官方 / 第三方 provider 的运行时分流
+
+- 下一位 AI 如果继续这块：
+  - 先读 `需求文档/变更评审/2026-04-20_cloud_labeling_api_privacy/99_决策.md`
+  - 再读主规格书 `§ 2.2`、`§ 2.5`、`§ 2.6`
+  - 再读风险报告新增的“AI 感知层数据出站授权与 provider 边界”结论
+  - 最后读待验证清单中关于 `Operational Metadata`、完整 `RawEvent` 原始流、层级 3 第三方开放条件、`PerceptionSequenceView` 实现规范的未决项
+  - 不要误把 `§ 2.6` 里的 provider / consent / 脱敏序列规则当成“代码已实现”
+  - 若要继续推进，应把它当作**新的独立实现任务**，而不是在现有提醒或 UI 任务上顺手补几行文案
