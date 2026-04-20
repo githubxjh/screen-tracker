@@ -67,7 +67,7 @@ def test_evaluate_drift_reminder(mock_db, monkeypatch):
     cnt2 = evaluate(mock_db)
     assert cnt2 == 0
 
-def test_evaluate_continue_tracking(mock_db, monkeypatch):
+def test_evaluate_long_work_session_does_not_create_continue_tracking(mock_db, monkeypatch):
     monkeypatch.setattr("src.reminder_engine.load_config", lambda: DEFAULT_CONFIG)
     import src.reminder_engine as re
     monkeypatch.setattr(re, "notification", None)
@@ -91,12 +91,10 @@ def test_evaluate_continue_tracking(mock_db, monkeypatch):
     mock_db.insert_label(label)
     
     cnt = evaluate(mock_db)
-    assert cnt == 1
-    
+    assert cnt == 0
+
     interventions = mock_db.query_interventions()
-    assert len(interventions) == 1
-    assert interventions[0]["intervention_type"] == "continue_tracking"
-    assert interventions[0]["response"] is None
+    assert interventions == []
 
 
 def test_load_config_creates_default_file(workspace_tmpdir, monkeypatch):
@@ -125,3 +123,47 @@ def test_save_config_persists_active_level(workspace_tmpdir, monkeypatch):
 
     saved = re.load_config()
     assert saved["active_level"] == "strict"
+
+
+def test_save_config_drops_legacy_continue_tracking_entries(workspace_tmpdir, monkeypatch):
+    import src.reminder_engine as re
+
+    config_path = workspace_tmpdir / "reminder_config.json"
+    monkeypatch.setattr(re, "CONFIG_PATH", config_path)
+
+    legacy_config = {
+        "active_level": "standard",
+        "levels": {
+            "loose": {
+                "continue_tracking": {
+                    "enabled": True,
+                    "threshold_sec": 9999,
+                    "cooldown_sec": 9999,
+                    "target_categories": ["work"],
+                }
+            },
+            "standard": {
+                "continue_tracking": {
+                    "enabled": True,
+                    "threshold_sec": 8888,
+                    "cooldown_sec": 8888,
+                    "target_categories": ["work"],
+                }
+            },
+            "strict": {
+                "continue_tracking": {
+                    "enabled": True,
+                    "threshold_sec": 7777,
+                    "cooldown_sec": 7777,
+                    "target_categories": ["work"],
+                }
+            },
+        },
+    }
+
+    re.save_config(legacy_config)
+
+    saved = json.loads(config_path.read_text(encoding="utf-8"))
+    assert "continue_tracking" not in saved["levels"]["loose"]
+    assert "continue_tracking" not in saved["levels"]["standard"]
+    assert "continue_tracking" not in saved["levels"]["strict"]

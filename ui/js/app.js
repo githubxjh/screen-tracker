@@ -60,7 +60,7 @@ const REMINDER_LEVEL_META = {
   },
   strict: {
     label: "严格",
-    description: "更主动地提醒偏航和长时间连续工作。",
+    description: "更主动地提醒偏航，适合想更快发现跑偏的时候使用。",
     accentClass: "is-strict",
   },
 };
@@ -69,10 +69,6 @@ const REMINDER_TYPE_META = {
   drift_reminder: {
     label: "娱乐偏航提醒",
     hint: "达到阈值时会尝试发送系统 Toast。",
-  },
-  continue_tracking: {
-    label: "连续工作提醒",
-    hint: "只在 Dashboard 中显示，适合做回顾式提醒。",
   },
   project_assign_prompt: {
     label: "项目归属提醒",
@@ -1165,7 +1161,7 @@ function createReminderLevelCard(levelName, levelConfig) {
   const metrics = document.createElement("div");
   metrics.className = "reminder-level-metrics";
 
-  for (const type of ["drift_reminder", "continue_tracking", "project_assign_prompt"]) {
+  for (const type of ["drift_reminder", "project_assign_prompt"]) {
     const item = document.createElement("div");
     item.className = "reminder-level-metric";
 
@@ -1475,7 +1471,7 @@ async function loadReminders({ force = false } = {}) {
     const result = await api.listInterventions({
       pending_only: true,
       limit: 5,
-      types: ["drift_reminder", "continue_tracking"],
+      types: ["drift_reminder"],
     });
     renderReminders(result.items || []);
   } catch (error) {

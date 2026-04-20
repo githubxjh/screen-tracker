@@ -7,12 +7,6 @@ export const REMINDER_DEBUG_TYPES = [
     description: "会同时尝试触发系统 Toast 和页面提醒卡片。",
     defaultSendToast: true,
   },
-  {
-    id: "continue_tracking",
-    label: "持续记录提醒",
-    description: "只生成页面提醒卡片，保持和当前产品语义一致。",
-    defaultSendToast: false,
-  },
 ];
 
 export function shouldShowReminderDebugLab(runtimeMode = {}) {

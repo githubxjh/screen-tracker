@@ -398,7 +398,7 @@ V1 与后续增强应分开处理：
 |------|------|------|------|
 | `intervention_id` | string | 是 | 干预记录 ID |
 | `session_id` | string | 是 | 关联会话 |
-| `intervention_type` | string | 是 | `drift_reminder`、`continue_tracking`、`project_assign_prompt`、`label_correction` |
+| `intervention_type` | string | 是 | 活跃取值：`drift_reminder`、`project_assign_prompt`、`label_correction`；历史兼容：已废弃值 `continue_tracking` 仅保留给旧审计记录读取，不再新写入 |
 | `trigger_reason` | string | 是 | 触发原因摘要 |
 | `triggered_at` | datetime | 是 | 触发时间 |
 | `actor` | string | 是 | `system` / `user` / `openclaw` |
@@ -493,12 +493,14 @@ V1 只允许轻提醒，不允许强阻断。
 
 1. `drift_reminder`
    - 例：学习时段内连续娱乐会话超过阈值
-2. `continue_tracking`
-   - 例：长期处于同类工作流，系统询问是否继续归入当前项目
-3. `project_assign_prompt`
+2. `project_assign_prompt`
    - 例：新出现的高时长工作会话尚未归档到项目
-4. `label_correction_prompt`
+3. `label_correction_prompt`
    - 例：低置信度标签需要人类或 OpenClaw 确认
+
+补充说明：
+- `continue_tracking` 已在 `2026-04-20_continue_tracking_direction/99_决策.md` 中被正式废弃。
+- 历史 `InterventionRecord.intervention_type = continue_tracking` 记录继续保留用于审计查询，但 V1 不再新增该提醒类型。
 
 提醒必须满足以下约束：
 

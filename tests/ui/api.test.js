@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { ScreenTrackerApi, resolveApiBaseUrl } from "../../ui/js/api.js";
+import { DemoScreenTrackerApi, ScreenTrackerApi, resolveApiBaseUrl } from "../../ui/js/api.js";
 
 function createStorage(initialToken = "") {
   const store = new Map();
@@ -53,6 +53,10 @@ export async function runReminderConfigApiTests() {
   assert.equal(capturedRequests[1].options.method, "POST");
   assert.equal(capturedRequests[1].options.headers.Authorization, "Bearer test-token");
   assert.deepEqual(JSON.parse(capturedRequests[1].options.body), { active_level: "strict" });
+
+  const demoApi = new DemoScreenTrackerApi({ storage });
+  const demoConfig = await demoApi.getReminderConfig();
+  assert.equal("continue_tracking" in demoConfig.levels.standard, false);
 }
 
 export async function runApiMutationTests() {
@@ -89,9 +93,9 @@ export async function runApiMutationTests() {
 
   const debugResult = await api.triggerReminderDebug({
     session_id: "ses_20260411_010",
-    intervention_type: "continue_tracking",
+    intervention_type: "drift_reminder",
     trigger_reason: "调试触发：验证轻提醒视觉效果",
-    send_toast: false,
+    send_toast: true,
   });
 
   assert.deepEqual(debugResult, { updated: true });
@@ -101,7 +105,7 @@ export async function runApiMutationTests() {
 
   const debugBody = JSON.parse(capturedRequest.options.body);
   assert.equal(debugBody.session_id, "ses_20260411_010");
-  assert.equal(debugBody.intervention_type, "continue_tracking");
+  assert.equal(debugBody.intervention_type, "drift_reminder");
   assert.equal(debugBody.trigger_reason, "调试触发：验证轻提醒视觉效果");
-  assert.equal(debugBody.send_toast, false);
+  assert.equal(debugBody.send_toast, true);
 }

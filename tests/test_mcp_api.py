@@ -269,6 +269,7 @@ class TestReminderConfigApi:
         assert payload["active_level"] == "standard"
         assert set(payload["levels"]) == {"loose", "standard", "strict"}
         assert payload["levels"]["strict"]["drift_reminder"]["threshold_sec"] == 900
+        assert "continue_tracking" not in payload["levels"]["standard"]
         assert config_path.exists()
 
     def test_update_reminder_config_persists_active_level(self, client, workspace_tmpdir, monkeypatch):
@@ -309,43 +310,14 @@ class TestReminderConfigApi:
 
 
 class TestReminderDebugTriggerApi:
-    def test_trigger_debug_continue_tracking_creates_pending_intervention(self, client):
-        response = client.post(
-            "/mcp/reminders/debug/trigger",
-            json={
-                "session_id": "ses_20260411_010",
-                "intervention_type": "continue_tracking",
-                "trigger_reason": "调试触发：验证轻提醒视觉效果",
-                "send_toast": False,
-            },
-            headers=auth_headers(),
-        )
-
-        assert response.status_code == 201
-        payload = response.get_json()
-        assert payload["created"] is True
-        assert payload["debug"] is True
-        assert payload["intervention_type"] == "continue_tracking"
-        assert payload["session_id"] == "ses_20260411_010"
-
-        pending = client.post(
-            "/mcp/interventions/list",
-            json={"filters": {"pending_only": True, "types": ["continue_tracking"]}},
-        )
-        pending_payload = pending.get_json()
-
-        assert pending.status_code == 200
-        assert pending_payload["total"] == 1
-        assert pending_payload["items"][0]["generated_rule_id"] == "debug_manual_trigger"
-        assert pending_payload["items"][0]["response_payload"]["debug"] is True
-        assert pending_payload["items"][0]["response"] is None
-
     def test_trigger_debug_drift_reminder_creates_pending_intervention(self, client):
         response = client.post(
             "/mcp/reminders/debug/trigger",
             json={
                 "session_id": "ses_20260411_010",
                 "intervention_type": "drift_reminder",
+                "trigger_reason": "调试触发：验证轻提醒视觉效果",
+                "send_toast": True,
             },
             headers=auth_headers(),
         )
@@ -355,13 +327,26 @@ class TestReminderDebugTriggerApi:
         assert payload["created"] is True
         assert payload["debug"] is True
         assert payload["intervention_type"] == "drift_reminder"
+        assert payload["session_id"] == "ses_20260411_010"
+
+        pending = client.post(
+            "/mcp/interventions/list",
+            json={"filters": {"pending_only": True, "types": ["drift_reminder"]}},
+        )
+        pending_payload = pending.get_json()
+
+        assert pending.status_code == 200
+        assert pending_payload["total"] == 1
+        assert pending_payload["items"][0]["generated_rule_id"] == "debug_manual_trigger"
+        assert pending_payload["items"][0]["response_payload"]["debug"] is True
+        assert pending_payload["items"][0]["response"] is None
 
     def test_trigger_debug_requires_auth(self, client):
         response = client.post(
             "/mcp/reminders/debug/trigger",
             json={
                 "session_id": "ses_20260411_010",
-                "intervention_type": "continue_tracking",
+                "intervention_type": "drift_reminder",
             },
         )
 
@@ -373,7 +358,7 @@ class TestReminderDebugTriggerApi:
             "/mcp/reminders/debug/trigger",
             json={
                 "session_id": "ses_missing",
-                "intervention_type": "continue_tracking",
+                "intervention_type": "drift_reminder",
             },
             headers=auth_headers(),
         )
@@ -381,12 +366,12 @@ class TestReminderDebugTriggerApi:
         assert response.status_code == 404
         assert response.get_json()["error"]["code"] == "SESSION_NOT_FOUND"
 
-    def test_trigger_debug_rejects_unknown_intervention_type(self, client):
+    def test_trigger_debug_rejects_removed_continue_tracking_intervention_type(self, client):
         response = client.post(
             "/mcp/reminders/debug/trigger",
             json={
                 "session_id": "ses_20260411_010",
-                "intervention_type": "project_assign_prompt",
+                "intervention_type": "continue_tracking",
             },
             headers=auth_headers(),
         )
@@ -399,8 +384,8 @@ class TestReminderDebugTriggerApi:
             "/mcp/reminders/debug/trigger",
             json={
                 "session_id": "ses_20260411_010",
-                "intervention_type": "continue_tracking",
-                "send_toast": False,
+                "intervention_type": "drift_reminder",
+                "send_toast": True,
             },
             headers=auth_headers(),
         )
@@ -408,7 +393,7 @@ class TestReminderDebugTriggerApi:
 
         pending_before = client.post(
             "/mcp/interventions/list",
-            json={"filters": {"pending_only": True, "types": ["continue_tracking"]}},
+            json={"filters": {"pending_only": True, "types": ["drift_reminder"]}},
         )
         assert pending_before.get_json()["total"] == 1
 
@@ -425,6 +410,6 @@ class TestReminderDebugTriggerApi:
 
         pending_after = client.post(
             "/mcp/interventions/list",
-            json={"filters": {"pending_only": True, "types": ["continue_tracking"]}},
+            json={"filters": {"pending_only": True, "types": ["drift_reminder"]}},
         )
         assert pending_after.get_json()["total"] == 0

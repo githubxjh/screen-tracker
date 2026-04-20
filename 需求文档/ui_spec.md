@@ -363,5 +363,6 @@ CORS(app)  # 或手动加 header
 - 演示模式允许查看预设，但不允许保存修改。
 
 ### 当前能力边界
-- 已实际生效：`drift_reminder`、`continue_tracking`
+- 已实际生效：`drift_reminder`
+- 历史 `continue_tracking` 记录保留用于审计查询，但前端不再把它当作可配置或可触发的现役提醒类型
 - 预设保留但暂未真正触发：`project_assign_prompt`

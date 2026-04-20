@@ -144,32 +144,26 @@
 - 已完成：
   - 设置页已新增“提醒实验台”，仅在非 demo 模式显示，不污染“今日”主视图。
   - 后端已新增 `POST /mcp/reminders/debug/trigger`，可手动生成真实 pending reminder，并继续复用现有 `/mcp/interventions/respond` 响应链路。
-  - `drift_reminder` 调试触发会同时尝试系统 toast + 页面卡片；`continue_tracking` 只生成页面卡片，保持当前产品语义不变。
+  - 当前调试触发只保留 `drift_reminder`；会同时尝试系统 toast + 页面卡片。
   - 手动触发后会立即刷新提醒区，不需要再等“今日”页默认 60 秒轮询；设置页也额外提供了显式“刷新提醒”入口。
   - `tests/test_collector_control.py` / `tests/test_mcp_collector.py` 的 Windows 临时目录权限假红已通过 `tests/conftest.py` 中的仓库内临时目录 fixture 收敛，`pyproject.toml` 同时关闭了 `cacheprovider` 噪音。
 
 - 若下一位 AI 继续这块：
-  - 不要把调试触发做成新的 intervention type；当前方案明确要求继续复用 `drift_reminder` / `continue_tracking`，这样前端渲染和响应链路不分叉。
+  - 不要把调试触发做成新的 intervention type；当前只保留 `drift_reminder`，后续若扩展也应继续复用真实 reminder type，而不是新开调试专用类型。
   - 若要补“清理调试提醒”能力，优先基于现有 debug 标记和现有响应流做轻量清理，不要新建调试表。
   - 若要做更强的 UI 可视化验证，优先沿着现有设置页实验台扩展，不要把调试按钮塞回“今日”主流程。
 
 - 本轮关键验证：
   - `node tests/ui/run-tests.js`
   - `& "D:\anaconda\envs\screen-tracker\python.exe" -m pytest tests/test_mcp_api.py tests/test_reminder_engine.py tests/test_collector_control.py tests/test_mcp_collector.py -v`
-## 2026-04-20 补充交接：ContinueTracking 方向评审包
+## 2026-04-20 补充交接：ContinueTracking 决策已执行
 
 - 已完成：
-  - 新建评审包目录：`需求文档/变更评审/2026-04-20_continue_tracking_direction/`
-  - 已写好 `00_提案.md`
-  - 提案推荐方向是删除当前 `continue_tracking`；备选是重命名为“长时工作检查点”；不建议改成真确认
-
-- 当前不做：
-  - 不改代码
-  - 不直接改 `ui_spec.md`
-  - 不直接改主规格书或风险报告
+  - 已按 `需求文档/变更评审/2026-04-20_continue_tracking_direction/99_决策.md` 删除 `continue_tracking`
+  - 后端提醒引擎、设置页、提醒实验台、提醒列表过滤和相关测试都已同步清理
+  - 主规格书与 `ui_spec.md` 已同步为“历史兼容但不再新触发”
 
 - 下一位 AI 如果继续这块：
-  - 先读 `REVIEW_PROTOCOL.md`
-  - 再读 `需求文档/变更评审/2026-04-20_continue_tracking_direction/00_提案.md`
-  - 然后独立写 `01_review_<ai-name>.md` 或 `02_review_<ai-name>.md`
-  - 不要先看其他评审结论
+  - 若要理解为什么删掉，先读 `需求文档/变更评审/2026-04-20_continue_tracking_direction/99_决策.md`
+  - 不要再把 `continue_tracking` 当作当前系统里的可配置或可调试提醒类型
+  - 若发现旧库里仍有 `continue_tracking` 记录，把它们视为历史审计数据，不做迁移删除

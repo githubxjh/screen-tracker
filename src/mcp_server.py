@@ -256,7 +256,7 @@ def trigger_debug_reminder():
                 if intervention_type == "drift_reminder":
                     trigger_reason = f"调试触发：[{label_name}] 偏航提醒效果预览"
                 else:
-                    trigger_reason = f"调试触发：[{label_name}] 持续记录提醒效果预览"
+                    trigger_reason = f"调试触发：[{label_name}] 提醒效果预览"
 
             should_send_toast = bool(send_toast) and intervention_type == "drift_reminder"
             intervention = reminder_engine.create_debug_intervention(

@@ -15,7 +15,7 @@ except ImportError:
 
 CONFIG_PATH = Path(__file__).resolve().parent.parent / "data" / "reminder_config.json"
 DEBUG_RULE_ID = "debug_manual_trigger"
-DEBUG_SUPPORTED_TYPES = ("drift_reminder", "continue_tracking")
+DEBUG_SUPPORTED_TYPES = ("drift_reminder",)
 
 DEFAULT_CONFIG = {
     "active_level": "standard",
@@ -27,12 +27,6 @@ DEFAULT_CONFIG = {
                 "cooldown_sec": 3600,
                 "target_categories": ["entertainment"],
             },
-            "continue_tracking": {
-                "enabled": True,
-                "threshold_sec": 10800,
-                "cooldown_sec": 10800,
-                "target_categories": ["work"],
-            },
             "project_assign_prompt": {"enabled": True, "threshold_sec": 7200, "cooldown_sec": 86400},
         },
         "standard": {
@@ -42,12 +36,6 @@ DEFAULT_CONFIG = {
                 "cooldown_sec": 3600,
                 "target_categories": ["entertainment"],
             },
-            "continue_tracking": {
-                "enabled": True,
-                "threshold_sec": 7200,
-                "cooldown_sec": 7200,
-                "target_categories": ["work"],
-            },
             "project_assign_prompt": {"enabled": True, "threshold_sec": 3600, "cooldown_sec": 86400},
         },
         "strict": {
@@ -56,12 +44,6 @@ DEFAULT_CONFIG = {
                 "threshold_sec": 900,
                 "cooldown_sec": 1800,
                 "target_categories": ["entertainment"],
-            },
-            "continue_tracking": {
-                "enabled": True,
-                "threshold_sec": 3600,
-                "cooldown_sec": 3600,
-                "target_categories": ["work"],
             },
             "project_assign_prompt": {"enabled": True, "threshold_sec": 1800, "cooldown_sec": 86400},
         },
@@ -225,15 +207,6 @@ def evaluate(db) -> int:
                     reason = f"你已连续处于分类 [{cat}] 中 {dur // 60} 分钟，是否需要休息？"
                     new_interventions.append(make_intervention(session_id, "drift_reminder", reason, now))
                     send_notification(reason)
-
-        cfg_continue = level_cfg.get("continue_tracking", {})
-        if cfg_continue.get("enabled", True) and cat in cfg_continue.get("target_categories", []):
-            if dur >= cfg_continue.get("threshold_sec", 7200):
-                if not has_recent_reminder(
-                    db, session_id, "continue_tracking", cfg_continue.get("cooldown_sec", 7200), now
-                ):
-                    reason = f"你已连续在分类 [{cat}] 中工作了 {dur // 60} 分钟，是否继续记录？"
-                    new_interventions.append(make_intervention(session_id, "continue_tracking", reason, now))
 
         cfg_proj = level_cfg.get("project_assign_prompt", {})
         if cfg_proj.get("enabled", True) and cat == "work":

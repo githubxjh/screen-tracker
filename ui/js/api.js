@@ -15,17 +15,14 @@ const DEFAULT_REMINDER_CONFIG = {
   levels: {
     loose: {
       drift_reminder: { enabled: true, threshold_sec: 3600, cooldown_sec: 3600, target_categories: ["entertainment"] },
-      continue_tracking: { enabled: true, threshold_sec: 10800, cooldown_sec: 10800, target_categories: ["work"] },
       project_assign_prompt: { enabled: true, threshold_sec: 7200, cooldown_sec: 86400 },
     },
     standard: {
       drift_reminder: { enabled: true, threshold_sec: 1800, cooldown_sec: 3600, target_categories: ["entertainment"] },
-      continue_tracking: { enabled: true, threshold_sec: 7200, cooldown_sec: 7200, target_categories: ["work"] },
       project_assign_prompt: { enabled: true, threshold_sec: 3600, cooldown_sec: 86400 },
     },
     strict: {
       drift_reminder: { enabled: true, threshold_sec: 900, cooldown_sec: 1800, target_categories: ["entertainment"] },
-      continue_tracking: { enabled: true, threshold_sec: 3600, cooldown_sec: 3600, target_categories: ["work"] },
       project_assign_prompt: { enabled: true, threshold_sec: 1800, cooldown_sec: 86400 },
     },
   },

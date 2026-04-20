@@ -3,12 +3,17 @@ import assert from "node:assert/strict";
 import {
   buildReminderDebugRequest,
   buildReminderDebugSessionOptions,
+  getReminderDebugTypeOptions,
   shouldShowReminderDebugLab,
 } from "../../ui/js/reminder-debug.js";
 
 export function runReminderDebugTests() {
   assert.equal(shouldShowReminderDebugLab({ isDemo: false }), true);
   assert.equal(shouldShowReminderDebugLab({ isDemo: true }), false);
+  assert.deepEqual(
+    getReminderDebugTypeOptions().map((item) => item.id),
+    ["drift_reminder"],
+  );
 
   const options = buildReminderDebugSessionOptions([
     {
@@ -36,15 +41,15 @@ export function runReminderDebugTests() {
 
   const request = buildReminderDebugRequest({
     sessionId: "ses_001",
-    interventionType: "continue_tracking",
+    interventionType: "drift_reminder",
     triggerReason: "调试触发：验证轻提醒视觉效果",
-    sendToast: false,
+    sendToast: true,
   });
 
   assert.deepEqual(request, {
     session_id: "ses_001",
-    intervention_type: "continue_tracking",
+    intervention_type: "drift_reminder",
     trigger_reason: "调试触发：验证轻提醒视觉效果",
-    send_toast: false,
+    send_toast: true,
   });
 }
