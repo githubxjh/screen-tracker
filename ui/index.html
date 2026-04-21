@@ -308,6 +308,111 @@
               </label>
             </div>
           </section>
+
+          <section id="aiPerceptionSection" class="ai-perception-section">
+            <div class="section-head settings-head">
+              <div>
+                <p class="eyebrow">云端 AI 感知</p>
+                <h2>本地验证授权边界与 provider 选择</h2>
+                <p class="muted">V1a 只做授权边界、consent 与 dry-run preview，不发起真实云端请求。</p>
+              </div>
+              <div class="toolbar">
+                <button id="reloadAiPerceptionSettingsButton" class="button button-secondary" type="button">重新加载</button>
+                <button id="saveAiPerceptionSettingsButton" class="button" type="button">保存设置</button>
+              </div>
+            </div>
+
+            <div class="settings-overview">
+              <div id="aiPerceptionSummary" class="settings-summary-card"></div>
+              <div class="settings-note-card">
+                <p class="settings-note-title">当前说明</p>
+                <p class="muted">
+                  云端 AI 感知默认关闭，只有在你显式开启、保存设置并完成 consent 后，系统才会允许后续新会话进入出站候选链路。
+                </p>
+                <p class="muted">
+                  Layer 3 的 <code>context</code> 是独立授权项；<code>PerceptionSequenceView</code> 不等于完整 <code>RawEvent</code> 原始流。
+                </p>
+                <p class="muted">
+                  黑名单命中后会强制切段并阻断该段预览；预览会在本地记录审计结果，但不会把任何数据真正发往云端。
+                </p>
+              </div>
+            </div>
+
+            <div class="form-grid ai-perception-grid">
+              <label class="field">
+                <span>云端 AI 感知</span>
+                <select id="aiPerceptionCloudEnabled">
+                  <option value="false">关闭（默认）</option>
+                  <option value="true">开启</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span>Provider</span>
+                <select id="aiPerceptionProviderSelect"></select>
+              </label>
+
+              <label class="field">
+                <span>授权层级</span>
+                <select id="aiPerceptionTierSelect">
+                  <option value="layer_1">Layer 1 · 基础感知</option>
+                  <option value="layer_2">Layer 2 · 场景理解</option>
+                  <option value="layer_3">Layer 3 · 深度感知</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span>Layer 3 独立项</span>
+                <select id="aiPerceptionContextEnabled">
+                  <option value="false">不授权 context</option>
+                  <option value="true">授权 context</option>
+                </select>
+              </label>
+            </div>
+
+            <p id="aiPerceptionProviderHint" class="form-note ai-perception-provider-hint">
+              Layer 3 在 V1a 仅官方 provider 可用，第三方暂未开放。
+            </p>
+
+            <section id="aiPerceptionConsentPanel" class="ai-perception-consent-panel">
+              <div class="section-head">
+                <div>
+                  <p class="eyebrow">显式确认</p>
+                  <h3>首次开启或边界变更后重新确认</h3>
+                  <p id="aiPerceptionConsentStatus" class="muted">当前尚未加载 AI 感知授权状态。</p>
+                </div>
+                <div class="toolbar">
+                  <button id="submitAiPerceptionConsentButton" class="button" type="button">确认授权</button>
+                </div>
+              </div>
+
+              <div id="aiPerceptionNoticeList" class="ai-perception-checklist"></div>
+              <div id="aiPerceptionConsentHistory" class="ai-perception-history"></div>
+            </section>
+
+            <section class="ai-perception-preview panel-soft">
+              <div class="section-head">
+                <div>
+                  <p class="eyebrow">Dry Run Preview</p>
+                  <h3>检查某条会话在当前授权下会不会出站</h3>
+                  <p class="muted">预览只在本地构造 <code>User Payload</code> / <code>Operational Metadata</code> 结果，不执行真实云调用。</p>
+                </div>
+                <div class="toolbar">
+                  <button id="previewAiPerceptionButton" class="button" type="button">生成预览</button>
+                </div>
+              </div>
+
+              <div class="form-grid ai-perception-grid">
+                <label class="field field-full">
+                  <span>选择会话</span>
+                  <select id="aiPerceptionSessionSelect"></select>
+                </label>
+              </div>
+
+              <pre id="aiPerceptionPreviewResult" class="ai-perception-preview-result">尚未生成预览。</pre>
+              <div id="aiPerceptionAuditHistory" class="ai-perception-history"></div>
+            </section>
+          </section>
         </section>
       </main>
     </div>

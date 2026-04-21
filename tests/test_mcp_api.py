@@ -79,6 +79,91 @@ def make_events() -> list[dict]:
     ]
 
 
+def make_future_session(session_id: str, raw_event_ids: list[str]) -> dict:
+    return {
+        "session_id": session_id,
+        "schema_version": 1,
+        "started_at": "2030-04-20T09:00:00+08:00",
+        "ended_at": "2030-04-20T09:45:00+08:00",
+        "duration_sec": 2700,
+        "primary_source": "human",
+        "source_confidence": 0.95,
+        "apps": ["Cursor"],
+        "raw_event_ids": raw_event_ids,
+        "candidate_scene": "focus_work",
+        "status": "closed",
+        "event_count": len(raw_event_ids),
+    }
+
+
+def make_future_events(session_id: str) -> list[dict]:
+    return [
+        {
+            "event_id": f"evt_{session_id}_001",
+            "event_type": "app_focus",
+            "occurred_at": "2030-04-20T09:00:00+08:00",
+            "source": "human",
+            "source_confidence": 0.95,
+            "app_name": "Cursor",
+            "exe_name": "Cursor.exe",
+            "window_title": "Screen Tracker Plan - Cursor",
+            "activity_state": "active",
+            "idle_seconds": 0,
+            "url": "https://docs.example.com/spec",
+            "context": {"page_title": "Screen Tracker Plan", "workspace": "spec-review"},
+        },
+        {
+            "event_id": f"evt_{session_id}_002",
+            "event_type": "activity_state",
+            "occurred_at": "2030-04-20T09:00:12+08:00",
+            "source": "human",
+            "source_confidence": 0.95,
+            "app_name": "Cursor",
+            "exe_name": "Cursor.exe",
+            "window_title": "Screen Tracker Plan - Cursor",
+            "activity_state": "idle",
+            "idle_seconds": 12,
+            "url": "https://docs.example.com/spec",
+            "context": {"selection": "draft-v1"},
+        },
+    ]
+
+
+def make_blacklisted_session(session_id: str, raw_event_ids: list[str]) -> dict:
+    return {
+        "session_id": session_id,
+        "schema_version": 1,
+        "started_at": "2030-04-20T11:00:00+08:00",
+        "ended_at": "2030-04-20T11:05:00+08:00",
+        "duration_sec": 300,
+        "primary_source": "human",
+        "source_confidence": 0.95,
+        "apps": ["KeePass"],
+        "raw_event_ids": raw_event_ids,
+        "candidate_scene": "sensitive_auth",
+        "status": "closed",
+        "event_count": len(raw_event_ids),
+    }
+
+
+def make_blacklisted_events(session_id: str) -> list[dict]:
+    return [
+        {
+            "event_id": f"evt_{session_id}_001",
+            "event_type": "app_focus",
+            "occurred_at": "2030-04-20T11:00:00+08:00",
+            "source": "human",
+            "source_confidence": 0.95,
+            "app_name": "KeePass",
+            "exe_name": "KeePass.exe",
+            "window_title": "<redacted>",
+            "activity_state": "active",
+            "idle_seconds": 0,
+            "context": {"vault": "personal"},
+        }
+    ]
+
+
 @pytest.fixture
 def workspace_tmpdir():
     base_dir = Path(__file__).parent / "_tmp_pytest"
@@ -256,6 +341,16 @@ class TestUiHosting:
         assert b"triggerReminderDebugButton" in response.data
         assert b"refreshReminderListButton" in response.data
 
+    def test_ui_index_contains_ai_perception_controls(self, client):
+        response = client.get("/ui/index.html")
+
+        assert response.status_code == 200
+        assert b"aiPerceptionSection" in response.data
+        assert b"aiPerceptionProviderHint" in response.data
+        assert b"saveAiPerceptionSettingsButton" in response.data
+        assert b"submitAiPerceptionConsentButton" in response.data
+        assert b"previewAiPerceptionButton" in response.data
+
 
 class TestReminderConfigApi:
     def test_get_reminder_config_returns_default_levels(self, client, workspace_tmpdir, monkeypatch):
@@ -413,3 +508,238 @@ class TestReminderDebugTriggerApi:
             json={"filters": {"pending_only": True, "types": ["drift_reminder"]}},
         )
         assert pending_after.get_json()["total"] == 0
+
+
+class TestAiPerceptionApi:
+    def test_get_ai_perception_settings_returns_seeded_provider_registry(self, client):
+        response = client.get("/mcp/ai-perception/settings")
+
+        assert response.status_code == 200
+        payload = response.get_json()
+        assert payload["cloud_enabled"] is False
+        assert payload["selected_provider_id"] == "official_cloud"
+        assert payload["selected_tier"] == "layer_1"
+
+        providers = {item["provider_id"]: item for item in payload["providers"]}
+        assert providers["official_cloud"]["is_official"] is True
+        assert providers["official_cloud"]["available"] is True
+        assert providers["custom_http"]["is_official"] is False
+        assert providers["custom_http"]["available"] is False
+
+    def test_update_ai_perception_settings_requires_auth(self, client):
+        response = client.post(
+            "/mcp/ai-perception/settings",
+            json={
+                "cloud_enabled": True,
+                "selected_provider_id": "official_cloud",
+                "selected_tier": "layer_3",
+                "context_enabled": True,
+            },
+        )
+
+        assert response.status_code == 401
+        assert response.get_json()["error"]["code"] == "UNAUTHORIZED_CALLER"
+
+    def test_update_ai_perception_settings_marks_consent_required(self, client):
+        response = client.post(
+            "/mcp/ai-perception/settings",
+            json={
+                "cloud_enabled": True,
+                "selected_provider_id": "official_cloud",
+                "selected_tier": "layer_3",
+                "context_enabled": True,
+            },
+            headers=auth_headers(),
+        )
+
+        assert response.status_code == 200
+        payload = response.get_json()
+        assert payload["updated"] is True
+        assert payload["consent_required"] is True
+        assert payload["settings"]["cloud_enabled"] is True
+        assert payload["settings"]["selected_tier"] == "layer_3"
+        assert payload["settings"]["context_enabled"] is True
+
+    def test_submit_consent_then_preview_returns_layer_three_view(self, client, workspace_tmpdir):
+        session = make_future_session(
+            "ses_20300420_preview",
+            ["evt_ses_20300420_preview_001", "evt_ses_20300420_preview_002"],
+        )
+        with Database(workspace_tmpdir / "tracker.db") as db:
+            db.insert_session(session)
+            db.insert_events(make_future_events("ses_20300420_preview"))
+
+        settings_response = client.post(
+            "/mcp/ai-perception/settings",
+            json={
+                "cloud_enabled": True,
+                "selected_provider_id": "official_cloud",
+                "selected_tier": "layer_3",
+                "context_enabled": True,
+            },
+            headers=auth_headers(),
+        )
+        assert settings_response.status_code == 200
+
+        consent_response = client.post(
+            "/mcp/ai-perception/consent",
+            json={
+                "provider_id": "official_cloud",
+                "tier": "layer_3",
+                "context_enabled": True,
+                "confirmations": {
+                    "field_scope": True,
+                    "provider_boundary": True,
+                    "retention_boundary": True,
+                },
+            },
+            headers=auth_headers(),
+        )
+
+        assert consent_response.status_code == 201
+        assert consent_response.get_json()["accepted"] is True
+
+        preview_response = client.post(
+            "/mcp/ai-perception/preview",
+            json={"session_id": "ses_20300420_preview"},
+            headers=auth_headers(),
+        )
+
+        assert preview_response.status_code == 200
+        preview_payload = preview_response.get_json()
+        assert preview_payload["allowed"] is True
+        assert preview_payload["block_reason"] is None
+        assert preview_payload["user_payload"]["behavior_session"]["candidate_scene"] == "focus_work"
+        assert preview_payload["user_payload"]["behavior_session"]["window_title"] == "Screen Tracker Plan - Cursor"
+        assert preview_payload["user_payload"]["behavior_session"]["url"] == "https://docs.example.com/spec"
+        assert preview_payload["user_payload"]["context"]["workspace"] == "spec-review"
+        assert preview_payload["user_payload"]["perception_sequence_view"]["event_count"] == 2
+        assert preview_payload["user_payload"]["perception_sequence_view"]["events"][0]["relative_offset_sec"] == 0
+        assert preview_payload["user_payload"]["perception_sequence_view"]["events"][1]["relative_offset_sec"] == 12
+        assert "context" not in preview_payload["user_payload"]["perception_sequence_view"]["events"][0]
+        assert "window_title" not in preview_payload["user_payload"]["perception_sequence_view"]["events"][0]
+        assert preview_payload["operational_metadata"]["provider_id"] == "official_cloud"
+
+    def test_submit_consent_requires_all_confirmation_items(self, client):
+        client.post(
+            "/mcp/ai-perception/settings",
+            json={
+                "cloud_enabled": True,
+                "selected_provider_id": "official_cloud",
+                "selected_tier": "layer_1",
+                "context_enabled": False,
+            },
+            headers=auth_headers(),
+        )
+
+        consent_response = client.post(
+            "/mcp/ai-perception/consent",
+            json={
+                "provider_id": "official_cloud",
+                "tier": "layer_1",
+                "context_enabled": False,
+                "confirmations": {
+                    "field_scope": True,
+                    "provider_boundary": True,
+                },
+            },
+            headers=auth_headers(),
+        )
+
+        assert consent_response.status_code == 400
+        assert consent_response.get_json()["error"]["code"] == "INVALID_ARGUMENT"
+
+    def test_preview_blocks_blacklisted_session_and_records_audit(self, client, workspace_tmpdir):
+        session = make_blacklisted_session("ses_20300420_blacklisted", ["evt_ses_20300420_blacklisted_001"])
+        with Database(workspace_tmpdir / "tracker.db") as db:
+            db.insert_session(session)
+            db.insert_events(make_blacklisted_events("ses_20300420_blacklisted"))
+
+        client.post(
+            "/mcp/ai-perception/settings",
+            json={
+                "cloud_enabled": True,
+                "selected_provider_id": "official_cloud",
+                "selected_tier": "layer_1",
+                "context_enabled": False,
+            },
+            headers=auth_headers(),
+        )
+        client.post(
+            "/mcp/ai-perception/consent",
+            json={
+                "provider_id": "official_cloud",
+                "tier": "layer_1",
+                "context_enabled": False,
+                "confirmations": {
+                    "field_scope": True,
+                    "provider_boundary": True,
+                    "retention_boundary": True,
+                },
+            },
+            headers=auth_headers(),
+        )
+
+        preview_response = client.post(
+            "/mcp/ai-perception/preview",
+            json={"session_id": "ses_20300420_blacklisted"},
+            headers=auth_headers(),
+        )
+
+        assert preview_response.status_code == 200
+        preview_payload = preview_response.get_json()
+        assert preview_payload["allowed"] is False
+        assert preview_payload["block_reason"] == "blacklisted_app_segment"
+
+        audit_response = client.get("/mcp/ai-perception/audit")
+        assert audit_response.status_code == 200
+        audit_payload = audit_response.get_json()
+        assert audit_payload["total"] >= 1
+        assert audit_payload["items"][0]["matched_blacklist"] is True
+        assert audit_payload["items"][0]["block_reason"] == "blacklisted_app_segment"
+
+    def test_changing_tier_invalidates_existing_consent(self, client):
+        client.post(
+            "/mcp/ai-perception/settings",
+            json={
+                "cloud_enabled": True,
+                "selected_provider_id": "official_cloud",
+                "selected_tier": "layer_2",
+                "context_enabled": False,
+            },
+            headers=auth_headers(),
+        )
+        client.post(
+            "/mcp/ai-perception/consent",
+            json={
+                "provider_id": "official_cloud",
+                "tier": "layer_2",
+                "context_enabled": False,
+                "confirmations": {
+                    "field_scope": True,
+                    "provider_boundary": True,
+                    "retention_boundary": True,
+                },
+            },
+            headers=auth_headers(),
+        )
+
+        update_response = client.post(
+            "/mcp/ai-perception/settings",
+            json={
+                "cloud_enabled": True,
+                "selected_provider_id": "official_cloud",
+                "selected_tier": "layer_3",
+                "context_enabled": False,
+            },
+            headers=auth_headers(),
+        )
+
+        assert update_response.status_code == 200
+        assert update_response.get_json()["consent_required"] is True
+
+        consents_response = client.get("/mcp/ai-perception/consents")
+        assert consents_response.status_code == 200
+        consents_payload = consents_response.get_json()
+        assert consents_payload["total"] >= 1
+        assert consents_payload["items"][0]["invalidated_reason"] == "tier_changed"

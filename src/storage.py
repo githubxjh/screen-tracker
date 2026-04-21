@@ -16,7 +16,7 @@ storage.py — SQLite 持久化层
   - Database.last_event_seq()        用于 event_id 序号续接
 
 数据库文件位置：data/tracker.db
-Schema 版本：V1（与规格书 §4 对齐）
+Schema 版本：V2（V1 基础上补充 AI 感知授权落地所需字段）
 """
 
 import sqlite3
@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import List, Optional, Dict, Any
 
 DB_PATH = Path(__file__).resolve().parent.parent / "data" / "tracker.db"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 # ──────────────────────────────────────────────────────────────
@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS raw_events (
     app_name          TEXT,
     exe_name          TEXT,
     window_title      TEXT,
+    url               TEXT,
     activity_state    TEXT,
     idle_seconds      REAL,
     context_json      TEXT DEFAULT '{}'     -- JSON blob
@@ -169,8 +170,9 @@ class Database:
     def init(self):
         """建表并写入 schema 版本"""
         self.conn.executescript(DDL)
+        self._ensure_column("raw_events", "url TEXT")
         self.conn.execute(
-            "INSERT OR IGNORE INTO schema_meta VALUES (?,?)",
+            "INSERT OR REPLACE INTO schema_meta VALUES (?,?)",
             ("schema_version", str(SCHEMA_VERSION))
         )
         self.conn.execute(
@@ -187,8 +189,8 @@ class Database:
         sql = """
             INSERT OR IGNORE INTO raw_events
             (event_id, event_type, occurred_at, source, source_confidence,
-             app_name, exe_name, window_title, activity_state, idle_seconds, context_json)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?)
+             app_name, exe_name, window_title, url, activity_state, idle_seconds, context_json)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
         """
         rows = [
             (
@@ -200,6 +202,7 @@ class Database:
                 e.get("app_name"),
                 e.get("exe_name"),
                 e.get("window_title"),
+                e.get("url"),
                 e.get("activity_state"),
                 e.get("idle_seconds"),
                 json.dumps(e.get("context", {}), ensure_ascii=False),
@@ -512,6 +515,13 @@ class Database:
             """
         ).fetchone()
         return row[0] if row and row[0] else None
+
+    def _ensure_column(self, table_name: str, column_definition: str) -> None:
+        column_name = column_definition.split()[0]
+        rows = self.conn.execute(f"PRAGMA table_info({table_name})").fetchall()
+        existing = {row["name"] for row in rows}
+        if column_name not in existing:
+            self.conn.execute(f"ALTER TABLE {table_name} ADD COLUMN {column_definition}")
 
     # ── 内部辅助 ──
 

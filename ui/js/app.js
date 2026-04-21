@@ -45,6 +45,12 @@ const state = {
   statsRangeDays: 7,
   reminderConfig: null,
   pendingReminderLevel: "",
+  aiPerceptionConfig: null,
+  pendingAiPerception: null,
+  aiPerceptionConfirmations: {},
+  aiPerceptionConsents: [],
+  aiPerceptionAudit: [],
+  aiPerceptionPreview: null,
 };
 
 const REMINDER_LEVEL_META = {
@@ -74,6 +80,38 @@ const REMINDER_TYPE_META = {
     label: "项目归属提醒",
     hint: "当前为预设保留项，待项目归属链路接通后生效。",
   },
+};
+
+const AI_PERCEPTION_TIER_META = {
+  layer_1: {
+    label: "Layer 1 · 基础感知",
+    description: "允许 app_name、activity_state、candidate_scene、duration_sec。",
+  },
+  layer_2: {
+    label: "Layer 2 · 场景理解",
+    description: "在 Layer 1 基础上允许 window_title、url。",
+  },
+  layer_3: {
+    label: "Layer 3 · 深度感知",
+    description: "在 Layer 2 基础上允许 PerceptionSequenceView，并可单独授权 context。",
+  },
+};
+
+const AI_PERCEPTION_REASON_META = {
+  provider_changed: "provider 已变更，需要重新确认授权。",
+  tier_changed: "授权层级已变更，需要重新确认授权。",
+  context_scope_changed: "context 授权范围已变更，需要重新确认授权。",
+  consent_version_changed: "授权文案版本已更新，需要重新确认授权。",
+  cloud_disabled: "云端 AI 感知当前已关闭。",
+  consent_required: "当前边界尚未完成授权确认。",
+  history_before_consent: "这是 consent 生效前的历史会话，当前不可出站。",
+  blacklisted_app_segment: "该段会话不可出站。",
+};
+
+const AI_PERCEPTION_ACTION_META = {
+  settings_updated: "设置变更",
+  consent_submitted: "授权确认",
+  preview_evaluated: "本地预览",
 };
 
 const VIEW_SCOPES = ["today", "stats", "settings"];
@@ -113,6 +151,24 @@ function bindDom() {
     reloadReminderSettingsButton: document.querySelector("#reloadReminderSettingsButton"),
     saveReminderSettingsButton: document.querySelector("#saveReminderSettingsButton"),
     clearReminderTokenButton: document.querySelector("#clearReminderTokenButton"),
+    aiPerceptionSection: document.querySelector("#aiPerceptionSection"),
+    aiPerceptionSummary: document.querySelector("#aiPerceptionSummary"),
+    reloadAiPerceptionSettingsButton: document.querySelector("#reloadAiPerceptionSettingsButton"),
+    saveAiPerceptionSettingsButton: document.querySelector("#saveAiPerceptionSettingsButton"),
+    aiPerceptionCloudEnabled: document.querySelector("#aiPerceptionCloudEnabled"),
+    aiPerceptionProviderSelect: document.querySelector("#aiPerceptionProviderSelect"),
+    aiPerceptionProviderHint: document.querySelector("#aiPerceptionProviderHint"),
+    aiPerceptionTierSelect: document.querySelector("#aiPerceptionTierSelect"),
+    aiPerceptionContextEnabled: document.querySelector("#aiPerceptionContextEnabled"),
+    aiPerceptionConsentPanel: document.querySelector("#aiPerceptionConsentPanel"),
+    aiPerceptionConsentStatus: document.querySelector("#aiPerceptionConsentStatus"),
+    aiPerceptionNoticeList: document.querySelector("#aiPerceptionNoticeList"),
+    submitAiPerceptionConsentButton: document.querySelector("#submitAiPerceptionConsentButton"),
+    aiPerceptionConsentHistory: document.querySelector("#aiPerceptionConsentHistory"),
+    aiPerceptionSessionSelect: document.querySelector("#aiPerceptionSessionSelect"),
+    previewAiPerceptionButton: document.querySelector("#previewAiPerceptionButton"),
+    aiPerceptionPreviewResult: document.querySelector("#aiPerceptionPreviewResult"),
+    aiPerceptionAuditHistory: document.querySelector("#aiPerceptionAuditHistory"),
     reminderDebugLab: document.querySelector("#reminderDebugLab"),
     reminderDebugSessionSelect: document.querySelector("#reminderDebugSessionSelect"),
     reminderDebugTypeSelect: document.querySelector("#reminderDebugTypeSelect"),
@@ -304,6 +360,57 @@ function bindEvents() {
       triggerReminderDebug();
     });
   }
+  if (dom.reloadAiPerceptionSettingsButton) {
+    dom.reloadAiPerceptionSettingsButton.addEventListener("click", () => {
+      loadAiPerceptionSettings({ force: true });
+    });
+  }
+  if (dom.saveAiPerceptionSettingsButton) {
+    dom.saveAiPerceptionSettingsButton.addEventListener("click", () => {
+      saveAiPerceptionSettings();
+    });
+  }
+  if (dom.submitAiPerceptionConsentButton) {
+    dom.submitAiPerceptionConsentButton.addEventListener("click", () => {
+      submitAiPerceptionConsent();
+    });
+  }
+  if (dom.previewAiPerceptionButton) {
+    dom.previewAiPerceptionButton.addEventListener("click", () => {
+      previewAiPerception();
+    });
+  }
+  for (const element of [
+    dom.aiPerceptionCloudEnabled,
+    dom.aiPerceptionProviderSelect,
+    dom.aiPerceptionTierSelect,
+    dom.aiPerceptionContextEnabled,
+  ]) {
+    element?.addEventListener("change", () => {
+      state.pendingAiPerception = readAiPerceptionFormState();
+      resetAiPerceptionConfirmations();
+      state.aiPerceptionPreview = null;
+      renderAiPerceptionPreview();
+      renderAiPerceptionSettings();
+    });
+  }
+  if (dom.aiPerceptionNoticeList) {
+    dom.aiPerceptionNoticeList.addEventListener("change", (event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLInputElement) || target.type !== "checkbox") {
+        return;
+      }
+      const confirmationId = target.dataset.confirmationId || "";
+      if (!confirmationId) {
+        return;
+      }
+      state.aiPerceptionConfirmations = {
+        ...state.aiPerceptionConfirmations,
+        [confirmationId]: target.checked,
+      };
+      setAiPerceptionLoading(false);
+    });
+  }
   if (dom.refreshReminderListButton) {
     dom.refreshReminderListButton.addEventListener("click", async () => {
       await loadReminders({ force: true });
@@ -460,6 +567,88 @@ function setReminderSettingsLoading(loading) {
   }
 }
 
+function setAiPerceptionLoading(loading) {
+  const unchanged = JSON.stringify(state.pendingAiPerception || {}) === JSON.stringify(buildAiPerceptionPendingState(state.aiPerceptionConfig));
+  if (dom.reloadAiPerceptionSettingsButton) {
+    dom.reloadAiPerceptionSettingsButton.disabled = loading;
+  }
+  if (dom.saveAiPerceptionSettingsButton) {
+    dom.saveAiPerceptionSettingsButton.disabled = loading || state.runtimeMode.isDemo || !state.pendingAiPerception || unchanged;
+  }
+  if (dom.submitAiPerceptionConsentButton) {
+    const missingConfig = !state.aiPerceptionConfig || !state.pendingAiPerception || !state.pendingAiPerception.cloud_enabled;
+    dom.submitAiPerceptionConsentButton.disabled =
+      loading || state.runtimeMode.isDemo || missingConfig || !hasAllAiPerceptionConfirmationsChecked();
+  }
+  if (dom.previewAiPerceptionButton) {
+    const missingSession = !dom.aiPerceptionSessionSelect?.value;
+    dom.previewAiPerceptionButton.disabled = loading || state.runtimeMode.isDemo || missingSession;
+  }
+}
+
+function buildAiPerceptionConfirmations(notices, current = {}) {
+  const nextState = {};
+  for (const notice of notices || []) {
+    nextState[notice.id] = Boolean(current[notice.id]);
+  }
+  return nextState;
+}
+
+function resetAiPerceptionConfirmations() {
+  state.aiPerceptionConfirmations = buildAiPerceptionConfirmations(
+    state.aiPerceptionConfig?.notice_requirements || [],
+  );
+}
+
+function hasAllAiPerceptionConfirmationsChecked() {
+  const noticeIds = (state.aiPerceptionConfig?.notice_requirements || []).map((item) => item.id);
+  if (!noticeIds.length) {
+    return false;
+  }
+  return noticeIds.every((id) => state.aiPerceptionConfirmations[id]);
+}
+
+function getAiPerceptionReasonLabel(reason, fallback = "未说明原因") {
+  if (!reason) {
+    return fallback;
+  }
+  return AI_PERCEPTION_REASON_META[reason] || reason;
+}
+
+function getAiPerceptionActionLabel(actionType) {
+  if (!actionType) {
+    return "未知动作";
+  }
+  return AI_PERCEPTION_ACTION_META[actionType] || actionType;
+}
+
+function getAiPerceptionProvider(providerId) {
+  return (state.aiPerceptionConfig?.providers || []).find((item) => item.provider_id === providerId) || null;
+}
+
+function getAiPerceptionProviderLabel(providerId) {
+  return getAiPerceptionProvider(providerId)?.display_name || providerId || "未选择";
+}
+
+function getAiPerceptionPreviewFeedback(preview) {
+  if (preview.allowed) {
+    return {
+      tone: "info",
+      message: "AI 感知预览已生成，可检查 User Payload 与 Operational Metadata。",
+    };
+  }
+  if (preview.block_reason === "blacklisted_app_segment") {
+    return {
+      tone: "error",
+      message: "该段会话不可出站。",
+    };
+  }
+  return {
+    tone: "error",
+    message: `该会话当前不可出站：${getAiPerceptionReasonLabel(preview.block_reason)}`,
+  };
+}
+
 async function refreshDashboard({ keepSelection = state.selectedSessionId } = {}) {
   if (state.runtimeMode.isDemo) {
     state.dateKey = SHORT_SESSION_DEMO_DATE_KEY;
@@ -576,6 +765,8 @@ async function loadDayData(preferredSessionId = "") {
     state.selectedSessionId = resolveSelectedSessionId(preferredSessionId);
     applyFilters();
     renderReminderDebugLab();
+    populateAiPerceptionSessionOptions();
+    renderAiPerceptionSettings();
 
     if (state.selectedSessionId) {
       await loadSessionDetail(state.selectedSessionId);
@@ -591,6 +782,8 @@ async function loadDayData(preferredSessionId = "") {
     renderStats();
     applyFilters();
     renderReminderDebugLab();
+    populateAiPerceptionSessionOptions();
+    renderAiPerceptionSettings();
     showBanner(getErrorMessage(error), "error");
   } finally {
     setLoading(false);
@@ -887,6 +1080,9 @@ function clearSavedLocalToken() {
 function syncLocalTokenUi() {
   if (state.reminderConfig) {
     renderReminderSettingsSummary();
+  }
+  if (state.aiPerceptionConfig) {
+    renderAiPerceptionSettings();
   }
 }
 
@@ -1334,6 +1530,443 @@ async function triggerReminderDebug() {
   }
 }
 
+function buildAiPerceptionPendingState(config) {
+  if (!config) {
+    return {
+      cloud_enabled: false,
+      selected_provider_id: "official_cloud",
+      selected_tier: "layer_1",
+      context_enabled: false,
+    };
+  }
+
+  return {
+    cloud_enabled: Boolean(config.cloud_enabled),
+    selected_provider_id: config.selected_provider_id,
+    selected_tier: config.selected_tier,
+    context_enabled: Boolean(config.context_enabled),
+  };
+}
+
+function readAiPerceptionFormState() {
+  const selectedTier = dom.aiPerceptionTierSelect?.value || "layer_1";
+  return {
+    cloud_enabled: dom.aiPerceptionCloudEnabled?.value === "true",
+    selected_provider_id: dom.aiPerceptionProviderSelect?.value || "official_cloud",
+    selected_tier: selectedTier,
+    context_enabled: selectedTier === "layer_3" && dom.aiPerceptionContextEnabled?.value === "true",
+  };
+}
+
+function populateAiPerceptionSessionOptions() {
+  if (!dom.aiPerceptionSessionSelect) {
+    return;
+  }
+
+  const previousValue = dom.aiPerceptionSessionSelect.value;
+  dom.aiPerceptionSessionSelect.innerHTML = "";
+
+  if (!state.sessions.length) {
+    const option = document.createElement("option");
+    option.value = "";
+    option.textContent = "当前日期没有可预览的会话";
+    dom.aiPerceptionSessionSelect.append(option);
+    dom.aiPerceptionSessionSelect.disabled = true;
+    setAiPerceptionLoading(false);
+    return;
+  }
+
+  for (const session of state.sessions) {
+    const option = document.createElement("option");
+    option.value = session.session_id;
+    option.textContent = `${getDisplayLabel(session)} · ${formatTimeRange(session.started_at, session.ended_at)}`;
+    dom.aiPerceptionSessionSelect.append(option);
+  }
+
+  dom.aiPerceptionSessionSelect.disabled = false;
+  dom.aiPerceptionSessionSelect.value = state.sessions.some((item) => item.session_id === previousValue)
+    ? previousValue
+    : (state.selectedSessionId || state.sessions[0]?.session_id || "");
+  setAiPerceptionLoading(false);
+}
+
+function renderAiPerceptionSummary() {
+  if (!dom.aiPerceptionSummary) {
+    return;
+  }
+  if (!state.aiPerceptionConfig || !state.pendingAiPerception) {
+    dom.aiPerceptionSummary.innerHTML = "";
+    dom.aiPerceptionSummary.append(createEmptyState("AI 感知设置尚未加载。"));
+    return;
+  }
+
+  const pending = state.pendingAiPerception;
+  const config = state.aiPerceptionConfig;
+  const tierMeta = AI_PERCEPTION_TIER_META[pending.selected_tier] || AI_PERCEPTION_TIER_META.layer_1;
+  const provider = (config.providers || []).find((item) => item.provider_id === pending.selected_provider_id);
+  const latestConsent = config.latest_consent;
+  const statusClass = config.consent_required ? "is-warning" : "is-active";
+  const statusLabel = config.consent_required
+    ? "待重新确认"
+    : (config.active_consent ? "已具备可预览授权" : "未开启");
+
+  dom.aiPerceptionSummary.innerHTML = `
+    <p class="settings-note-title">当前 AI 感知状态</p>
+    <span class="ai-perception-inline-status ${statusClass}">${statusLabel}</span>
+    <p class="muted">${tierMeta.description}</p>
+    <div class="settings-summary-row">
+      <span>云端 AI 感知</span>
+      <strong>${pending.cloud_enabled ? "开启" : "关闭"}</strong>
+    </div>
+    <div class="settings-summary-row">
+      <span>Provider</span>
+      <strong>${provider?.display_name || pending.selected_provider_id}</strong>
+    </div>
+    <div class="settings-summary-row">
+      <span>当前层级</span>
+      <strong>${tierMeta.label}</strong>
+    </div>
+    <div class="settings-summary-row">
+      <span>context 独立授权</span>
+      <strong>${pending.context_enabled ? "已授权" : "未授权"}</strong>
+    </div>
+    <div class="settings-summary-row">
+      <span>最近 consent</span>
+      <strong>${latestConsent ? latestConsent.consented_at : "暂无记录"}</strong>
+    </div>
+  `;
+}
+
+function renderAiPerceptionProviderOptions() {
+  if (!dom.aiPerceptionProviderSelect || !state.aiPerceptionConfig) {
+    return;
+  }
+
+  const selectedProviderId = state.pendingAiPerception?.selected_provider_id || state.aiPerceptionConfig.selected_provider_id;
+  dom.aiPerceptionProviderSelect.innerHTML = "";
+  for (const provider of state.aiPerceptionConfig.providers || []) {
+    const option = document.createElement("option");
+    option.value = provider.provider_id;
+    option.textContent = provider.available
+      ? provider.display_name
+      : `${provider.display_name}（未开放）`;
+    option.disabled = !provider.available;
+    dom.aiPerceptionProviderSelect.append(option);
+  }
+  dom.aiPerceptionProviderSelect.value = selectedProviderId;
+}
+
+function renderAiPerceptionProviderHint() {
+  if (!dom.aiPerceptionProviderHint || !state.pendingAiPerception) {
+    return;
+  }
+
+  const provider = getAiPerceptionProvider(state.pendingAiPerception.selected_provider_id);
+  if (!provider) {
+    dom.aiPerceptionProviderHint.textContent = "当前 provider 信息尚未加载。";
+    return;
+  }
+
+  if (!provider.available && provider.status_reason) {
+    dom.aiPerceptionProviderHint.textContent = provider.status_reason;
+    return;
+  }
+
+  if (state.pendingAiPerception.selected_tier === "layer_3") {
+    dom.aiPerceptionProviderHint.textContent = "Layer 3 在 V1a 仅官方 provider 可用，第三方暂未开放。";
+    return;
+  }
+
+  dom.aiPerceptionProviderHint.textContent = provider.status_reason || "当前 provider 仅用于本地授权边界预览，不发起真实云端请求。";
+}
+
+function renderAiPerceptionNoticeList() {
+  if (!dom.aiPerceptionNoticeList) {
+    return;
+  }
+
+  dom.aiPerceptionNoticeList.innerHTML = "";
+  const notices = state.aiPerceptionConfig?.notice_requirements || [];
+  if (!notices.length) {
+    dom.aiPerceptionNoticeList.append(createEmptyState("当前没有可展示的 consent 告知项。"));
+    return;
+  }
+
+  for (const notice of notices) {
+    const item = document.createElement("article");
+    item.className = "ai-perception-check-item";
+
+    const toggle = document.createElement("label");
+    toggle.className = "ai-perception-check-toggle";
+
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.dataset.confirmationId = notice.id;
+    checkbox.checked = Boolean(state.aiPerceptionConfirmations[notice.id]);
+    checkbox.disabled = !state.pendingAiPerception?.cloud_enabled || state.runtimeMode.isDemo;
+
+    const copy = document.createElement("div");
+    copy.className = "ai-perception-check-copy";
+
+    const title = document.createElement("strong");
+    title.textContent = notice.title;
+
+    const desc = document.createElement("p");
+    desc.className = "muted";
+    desc.textContent = notice.description;
+
+    copy.append(title, desc);
+    toggle.append(checkbox, copy);
+    item.append(toggle);
+    dom.aiPerceptionNoticeList.append(item);
+  }
+}
+
+function renderAiPerceptionHistory(container, items, emptyMessage, formatter) {
+  if (!container) {
+    return;
+  }
+  container.innerHTML = "";
+
+  if (!items.length) {
+    container.append(createEmptyState(emptyMessage));
+    return;
+  }
+
+  for (const item of items) {
+    const card = document.createElement("article");
+    card.className = "ai-perception-history-item";
+    const lines = formatter(item);
+    for (const line of lines) {
+      const element = document.createElement(line.strong ? "strong" : "p");
+      if (!line.strong) {
+        element.className = "muted";
+      }
+      element.textContent = line.text;
+      card.append(element);
+    }
+    container.append(card);
+  }
+}
+
+function renderAiPerceptionPreview() {
+  if (!dom.aiPerceptionPreviewResult) {
+    return;
+  }
+
+  if (!state.aiPerceptionPreview) {
+    dom.aiPerceptionPreviewResult.textContent = "尚未生成预览。";
+    return;
+  }
+
+  dom.aiPerceptionPreviewResult.textContent = JSON.stringify(state.aiPerceptionPreview, null, 2);
+}
+
+function renderAiPerceptionSettings() {
+  if (!dom.aiPerceptionSection) {
+    return;
+  }
+
+  renderAiPerceptionSummary();
+  renderAiPerceptionProviderOptions();
+  renderAiPerceptionProviderHint();
+  renderAiPerceptionNoticeList();
+  populateAiPerceptionSessionOptions();
+  renderAiPerceptionPreview();
+
+  if (state.aiPerceptionConfig && state.pendingAiPerception) {
+    dom.aiPerceptionCloudEnabled.value = String(state.pendingAiPerception.cloud_enabled);
+    dom.aiPerceptionTierSelect.value = state.pendingAiPerception.selected_tier;
+    dom.aiPerceptionContextEnabled.value = String(state.pendingAiPerception.context_enabled);
+    dom.aiPerceptionContextEnabled.disabled = state.pendingAiPerception.selected_tier !== "layer_3";
+
+    const latestConsent = state.aiPerceptionConfig.latest_consent;
+    if (dom.aiPerceptionConsentStatus) {
+      if (!state.pendingAiPerception.cloud_enabled) {
+        dom.aiPerceptionConsentStatus.textContent = "云端 AI 感知当前关闭，不需要 consent。";
+      } else if (state.aiPerceptionConfig.consent_required) {
+        dom.aiPerceptionConsentStatus.textContent = "当前设置已经保存，但还需要重新确认 consent 才能参与后续预览。";
+      } else if (state.aiPerceptionConfig.active_consent) {
+        dom.aiPerceptionConsentStatus.textContent = `当前 consent 生效于 ${state.aiPerceptionConfig.active_consent.consented_at}。`;
+      } else if (latestConsent?.invalidated_reason) {
+        dom.aiPerceptionConsentStatus.textContent = `最近一次 consent 已失效：${getAiPerceptionReasonLabel(latestConsent.invalidated_reason)}。`;
+      } else {
+        dom.aiPerceptionConsentStatus.textContent = "当前尚未有可生效的 consent。";
+      }
+    }
+  }
+
+  renderAiPerceptionHistory(
+    dom.aiPerceptionConsentHistory,
+    state.aiPerceptionConsents.slice(0, 4),
+    "还没有 consent 历史。",
+    (item) => [
+      { strong: true, text: `${getAiPerceptionProviderLabel(item.provider_id)} · ${AI_PERCEPTION_TIER_META[item.tier]?.label || item.tier}` },
+      { text: `授权时间：${item.consented_at}` },
+      { text: item.invalidated_reason ? `状态：已失效（${getAiPerceptionReasonLabel(item.invalidated_reason)}）` : "状态：当前记录仍有效" },
+    ],
+  );
+  renderAiPerceptionHistory(
+    dom.aiPerceptionAuditHistory,
+    state.aiPerceptionAudit.slice(0, 4),
+    "还没有 AI 感知审计记录。",
+    (item) => [
+      { strong: true, text: `${getAiPerceptionActionLabel(item.action_type)}${item.session_id ? ` · ${item.session_id}` : ""}` },
+      { text: `时间：${item.recorded_at}` },
+      { text: item.block_reason ? `结果：${getAiPerceptionReasonLabel(item.block_reason)}` : `结果：${item.allowed ? "允许" : "未允许"}` },
+    ],
+  );
+
+  setAiPerceptionLoading(false);
+}
+
+async function loadAiPerceptionSettings({ force = false } = {}) {
+  if (!dom.aiPerceptionSection) {
+    return;
+  }
+  if (!force && state.aiPerceptionConfig) {
+    renderAiPerceptionSettings();
+    return;
+  }
+
+  setAiPerceptionLoading(true);
+  try {
+    const [config, consents, audit] = await Promise.all([
+      api.getAiPerceptionSettings(),
+      api.getAiPerceptionConsents(),
+      api.getAiPerceptionAudit(),
+    ]);
+    state.aiPerceptionConfig = config;
+    state.pendingAiPerception = buildAiPerceptionPendingState(config);
+    state.aiPerceptionConfirmations = buildAiPerceptionConfirmations(config.notice_requirements || []);
+    state.aiPerceptionConsents = consents.items || [];
+    state.aiPerceptionAudit = audit.items || [];
+    state.aiPerceptionPreview = null;
+    renderAiPerceptionSettings();
+  } catch (error) {
+    state.aiPerceptionConfig = null;
+    state.pendingAiPerception = null;
+    state.aiPerceptionConfirmations = {};
+    state.aiPerceptionConsents = [];
+    state.aiPerceptionAudit = [];
+    state.aiPerceptionPreview = null;
+    renderAiPerceptionSettings();
+    showBanner(getErrorMessage(error), "error");
+  } finally {
+    setAiPerceptionLoading(false);
+  }
+}
+
+async function saveAiPerceptionSettings() {
+  if (state.runtimeMode.isDemo) {
+    showBanner("演示模式不支持修改 AI 感知设置。", "info");
+    return;
+  }
+  if (!state.pendingAiPerception) {
+    return;
+  }
+
+  const token = await ensureLocalToken("ai_perception_settings", "AI 感知设置保存已取消：未提供本地 Token。");
+  if (!token) {
+    return;
+  }
+
+  setAiPerceptionLoading(true);
+  try {
+    const result = await api.updateAiPerceptionSettings(state.pendingAiPerception, token);
+    await loadAiPerceptionSettings({ force: true });
+    showBanner(
+      result.consent_required
+        ? "AI 感知设置已保存，当前边界需要重新确认 consent。"
+        : "AI 感知设置已保存。",
+      "info",
+    );
+  } catch (error) {
+    if (error instanceof ApiError && (error.code === "UNAUTHORIZED_CALLER" || error.code === "TOKEN_REQUIRED")) {
+      api.clearToken();
+      syncLocalTokenUi();
+    }
+    showBanner(getErrorMessage(error), "error");
+  } finally {
+    setAiPerceptionLoading(false);
+  }
+}
+
+async function submitAiPerceptionConsent() {
+  if (state.runtimeMode.isDemo) {
+    showBanner("演示模式不支持提交 AI 感知授权。", "info");
+    return;
+  }
+  if (!state.pendingAiPerception || !state.aiPerceptionConfig) {
+    return;
+  }
+  if (!hasAllAiPerceptionConfirmationsChecked()) {
+    showBanner("请逐项勾选三条授权告知后再提交 consent。", "info");
+    return;
+  }
+
+  const token = await ensureLocalToken("ai_perception_consent", "AI 感知授权确认已取消：未提供本地 Token。");
+  if (!token) {
+    return;
+  }
+
+  setAiPerceptionLoading(true);
+  try {
+    await api.submitAiPerceptionConsent({
+      provider_id: state.pendingAiPerception.selected_provider_id,
+      tier: state.pendingAiPerception.selected_tier,
+      context_enabled: state.pendingAiPerception.context_enabled,
+      confirmations: state.aiPerceptionConfirmations,
+    }, token);
+    await loadAiPerceptionSettings({ force: true });
+    showBanner("AI 感知授权已确认。", "info");
+  } catch (error) {
+    if (error instanceof ApiError && (error.code === "UNAUTHORIZED_CALLER" || error.code === "TOKEN_REQUIRED")) {
+      api.clearToken();
+      syncLocalTokenUi();
+    }
+    showBanner(getErrorMessage(error), "error");
+  } finally {
+    setAiPerceptionLoading(false);
+  }
+}
+
+async function previewAiPerception() {
+  if (state.runtimeMode.isDemo) {
+    showBanner("演示模式不支持生成 AI 感知预览。", "info");
+    return;
+  }
+
+  const sessionId = dom.aiPerceptionSessionSelect?.value || "";
+  if (!sessionId) {
+    showBanner("请先选择一条会话再生成预览。", "info");
+    return;
+  }
+
+  const token = await ensureLocalToken("ai_perception_preview", "AI 感知预览已取消：未提供本地 Token。");
+  if (!token) {
+    return;
+  }
+
+  setAiPerceptionLoading(true);
+  try {
+    state.aiPerceptionPreview = await api.previewAiPerception(sessionId, token);
+    const audit = await api.getAiPerceptionAudit();
+    state.aiPerceptionAudit = audit.items || [];
+    renderAiPerceptionSettings();
+    const feedback = getAiPerceptionPreviewFeedback(state.aiPerceptionPreview);
+    showBanner(feedback.message, feedback.tone);
+  } catch (error) {
+    if (error instanceof ApiError && (error.code === "UNAUTHORIZED_CALLER" || error.code === "TOKEN_REQUIRED")) {
+      api.clearToken();
+      syncLocalTokenUi();
+    }
+    showBanner(getErrorMessage(error), "error");
+  } finally {
+    setAiPerceptionLoading(false);
+  }
+}
+
 function createEmptyState(message) {
   const element = document.createElement("div");
   element.className = "empty-state";
@@ -1377,6 +2010,8 @@ function switchView(view) {
   if (view === "settings") {
     loadReminderSettings();
     renderReminderDebugLab();
+    loadAiPerceptionSettings();
+    populateAiPerceptionSessionOptions();
   }
   if (view === "today") {
     loadReminders({ force: true });

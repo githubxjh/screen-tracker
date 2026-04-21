@@ -33,6 +33,7 @@ from pathlib import Path
 from flask import Flask, request, jsonify, abort
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ai_perception import AI_PERCEPTION_SERVICE
 import reminder_engine
 from storage import Database, DB_PATH
 import collector_control
@@ -90,6 +91,7 @@ def initialize_storage():
     """服务启动时确保 schema 已落地"""
     with Database() as db:
         db.init()
+        AI_PERCEPTION_SERVICE.ensure_storage(db)
 
 
 def generate_label_correction_id(session_id: str, now: datetime.datetime) -> str:
@@ -281,6 +283,105 @@ def trigger_debug_reminder():
         "triggered_at": intervention["triggered_at"],
         "debug": True,
     }), 201
+
+
+@app.get("/mcp/ai-perception/settings")
+def get_ai_perception_settings():
+    try:
+        with Database() as db:
+            payload = AI_PERCEPTION_SERVICE.get_settings(db)
+    except Exception as e:
+        return error_resp("BACKEND_UNAVAILABLE", str(e), retryable=True, status=503)
+
+    return jsonify(payload)
+
+
+@app.post("/mcp/ai-perception/settings")
+def update_ai_perception_settings():
+    err = require_auth()
+    if err:
+        return err
+
+    body = request.get_json(silent=True) or {}
+    try:
+        with Database() as db:
+            payload = AI_PERCEPTION_SERVICE.update_settings(db, body)
+    except ValueError as e:
+        return error_resp("INVALID_ARGUMENT", str(e))
+    except Exception as e:
+        return error_resp("BACKEND_UNAVAILABLE", str(e), retryable=True, status=503)
+
+    return jsonify(payload)
+
+
+@app.get("/mcp/ai-perception/consents")
+def list_ai_perception_consents():
+    try:
+        limit = int(request.args.get("limit", 20))
+        with Database() as db:
+            payload = AI_PERCEPTION_SERVICE.list_consents(db, limit=limit)
+    except ValueError as e:
+        return error_resp("INVALID_ARGUMENT", str(e))
+    except Exception as e:
+        return error_resp("BACKEND_UNAVAILABLE", str(e), retryable=True, status=503)
+
+    return jsonify(payload)
+
+
+@app.post("/mcp/ai-perception/consent")
+def submit_ai_perception_consent():
+    err = require_auth()
+    if err:
+        return err
+
+    body = request.get_json(silent=True) or {}
+    try:
+        with Database() as db:
+            payload = AI_PERCEPTION_SERVICE.submit_consent(db, body)
+    except ValueError as e:
+        return error_resp("INVALID_ARGUMENT", str(e))
+    except Exception as e:
+        return error_resp("BACKEND_UNAVAILABLE", str(e), retryable=True, status=503)
+
+    return jsonify(payload), 201
+
+
+@app.get("/mcp/ai-perception/audit")
+def list_ai_perception_audit():
+    try:
+        limit = int(request.args.get("limit", 20))
+        with Database() as db:
+            payload = AI_PERCEPTION_SERVICE.list_audit(db, limit=limit)
+    except ValueError as e:
+        return error_resp("INVALID_ARGUMENT", str(e))
+    except Exception as e:
+        return error_resp("BACKEND_UNAVAILABLE", str(e), retryable=True, status=503)
+
+    return jsonify(payload)
+
+
+@app.post("/mcp/ai-perception/preview")
+def preview_ai_perception():
+    err = require_auth()
+    if err:
+        return err
+
+    body = request.get_json(silent=True) or {}
+    session_id = body.get("session_id")
+    if not session_id:
+        return error_resp("INVALID_ARGUMENT", "session_id is required")
+
+    try:
+        with Database() as db:
+            payload = AI_PERCEPTION_SERVICE.preview_session(db, session_id)
+    except LookupError:
+        return error_resp("SESSION_NOT_FOUND", f"{session_id} not found", status=404)
+    except ValueError as e:
+        return error_resp("INVALID_ARGUMENT", str(e))
+    except Exception as e:
+        return error_resp("BACKEND_UNAVAILABLE", str(e), retryable=True, status=503)
+
+    return jsonify(payload)
 
 
 # ── §6.1 list_sessions ───────────────────────────────────────

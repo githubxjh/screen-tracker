@@ -28,6 +28,46 @@ const DEFAULT_REMINDER_CONFIG = {
   },
 };
 
+const DEFAULT_AI_PERCEPTION_CONFIG = {
+  cloud_enabled: false,
+  selected_provider_id: "official_cloud",
+  selected_tier: "layer_1",
+  context_enabled: false,
+  consent_required: false,
+  providers: [
+    {
+      provider_id: "official_cloud",
+      display_name: "官方云端",
+      provider_type: "official",
+      is_official: true,
+      available: true,
+      enabled: false,
+      max_tier: "layer_3",
+      status_reason: "演示模式仅展示授权边界，不执行真实云端请求。",
+    },
+    {
+      provider_id: "custom_http",
+      display_name: "第三方 / 自定义 Endpoint",
+      provider_type: "third_party",
+      is_official: false,
+      available: false,
+      enabled: false,
+      max_tier: "layer_2",
+      status_reason: "V1a 暂不开放第三方 provider。",
+    },
+  ],
+  notice_requirements: [
+    { id: "field_scope", title: "当前授权层级与字段范围", description: "演示模式下仅展示文案，不写入真实 consent。" },
+    { id: "provider_boundary", title: "服务提供方边界", description: "官方云端与第三方 provider 必须明确区分。" },
+    { id: "retention_boundary", title: "官方保留边界", description: "Operational Metadata 的具体保留期限待后续规范锁定。" },
+  ],
+  third_party_boundaries: [],
+  official_contract: {
+    user_payload: [],
+    operational_metadata: [],
+  },
+};
+
 export class ApiError extends Error {
   constructor(message, { code = "UNKNOWN_ERROR", status = 0, payload = null } = {}) {
     super(message);
@@ -235,6 +275,78 @@ export class ScreenTrackerApi {
     });
   }
 
+  async getAiPerceptionSettings() {
+    return this.request("/mcp/ai-perception/settings", {
+      method: "GET",
+    });
+  }
+
+  async updateAiPerceptionSettings(settings, token = "") {
+    const bearerToken = String(token || this.getToken()).trim();
+    if (!bearerToken) {
+      throw new ApiError("需要本地 Token 才能修改 AI 感知设置。", {
+        code: "TOKEN_REQUIRED",
+        status: 401,
+      });
+    }
+
+    return this.request("/mcp/ai-perception/settings", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${bearerToken}`,
+      },
+      body: settings,
+    });
+  }
+
+  async getAiPerceptionConsents() {
+    return this.request("/mcp/ai-perception/consents", {
+      method: "GET",
+    });
+  }
+
+  async submitAiPerceptionConsent(payload, token = "") {
+    const bearerToken = String(token || this.getToken()).trim();
+    if (!bearerToken) {
+      throw new ApiError("需要本地 Token 才能确认 AI 感知授权。", {
+        code: "TOKEN_REQUIRED",
+        status: 401,
+      });
+    }
+
+    return this.request("/mcp/ai-perception/consent", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${bearerToken}`,
+      },
+      body: payload,
+    });
+  }
+
+  async previewAiPerception(sessionId, token = "") {
+    const bearerToken = String(token || this.getToken()).trim();
+    if (!bearerToken) {
+      throw new ApiError("需要本地 Token 才能预览 AI 感知出站。", {
+        code: "TOKEN_REQUIRED",
+        status: 401,
+      });
+    }
+
+    return this.request("/mcp/ai-perception/preview", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${bearerToken}`,
+      },
+      body: { session_id: sessionId },
+    });
+  }
+
+  async getAiPerceptionAudit() {
+    return this.request("/mcp/ai-perception/audit", {
+      method: "GET",
+    });
+  }
+
   async request(path, { method = "GET", headers = {}, body } = {}) {
     const requestHeaders = { ...headers };
     if (body !== undefined) {
@@ -392,6 +504,39 @@ export class DemoScreenTrackerApi {
       code: "WRITE_DISABLED",
       status: 403,
     });
+  }
+
+  async getAiPerceptionSettings() {
+    return clonePayload(DEFAULT_AI_PERCEPTION_CONFIG);
+  }
+
+  async updateAiPerceptionSettings() {
+    throw new ApiError("演示模式不支持修改 AI 感知设置。", {
+      code: "WRITE_DISABLED",
+      status: 403,
+    });
+  }
+
+  async getAiPerceptionConsents() {
+    return { items: [], total: 0 };
+  }
+
+  async submitAiPerceptionConsent() {
+    throw new ApiError("演示模式不支持提交 AI 感知授权。", {
+      code: "WRITE_DISABLED",
+      status: 403,
+    });
+  }
+
+  async previewAiPerception() {
+    throw new ApiError("演示模式不支持预览 AI 感知出站。", {
+      code: "WRITE_DISABLED",
+      status: 403,
+    });
+  }
+
+  async getAiPerceptionAudit() {
+    return { items: [], total: 0 };
   }
 }
 

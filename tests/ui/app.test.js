@@ -28,6 +28,21 @@ export function runLocalAuthTests() {
   assert.equal(reminderDebugCopy.submitLabel, "触发并继续");
   assert.ok(reminderDebugCopy.description.includes(LOCAL_TOKEN_PATH));
 
+  const aiSettingsCopy = buildLocalTokenDialogCopy("ai_perception_settings");
+  assert.equal(aiSettingsCopy.title, "保存 AI 感知设置");
+  assert.equal(aiSettingsCopy.submitLabel, "保存并继续");
+  assert.ok(aiSettingsCopy.description.includes(LOCAL_TOKEN_PATH));
+
+  const aiConsentCopy = buildLocalTokenDialogCopy("ai_perception_consent");
+  assert.equal(aiConsentCopy.title, "确认云端 AI 授权");
+  assert.equal(aiConsentCopy.submitLabel, "确认并继续");
+  assert.ok(aiConsentCopy.description.includes(LOCAL_TOKEN_PATH));
+
+  const aiPreviewCopy = buildLocalTokenDialogCopy("ai_perception_preview");
+  assert.equal(aiPreviewCopy.title, "预览 AI 感知出站");
+  assert.equal(aiPreviewCopy.submitLabel, "预览并继续");
+  assert.ok(aiPreviewCopy.description.includes(LOCAL_TOKEN_PATH));
+
   const fallbackCopy = buildLocalTokenDialogCopy("unknown_action");
   assert.equal(fallbackCopy.title, "继续写入操作");
   assert.equal(fallbackCopy.submitLabel, "继续");

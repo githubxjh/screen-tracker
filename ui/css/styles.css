@@ -1406,6 +1406,104 @@ p, h1, h2, h3 {
   margin: 0;
 }
 
+.ai-perception-section {
+  display: grid;
+  gap: 20px;
+}
+
+.ai-perception-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+}
+
+.ai-perception-provider-hint {
+  margin-top: -8px;
+}
+
+.ai-perception-consent-panel,
+.panel-soft {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: linear-gradient(180deg, #F8FCFF 0%, #FFFFFF 100%);
+  box-shadow: var(--shadow-sm);
+}
+
+.ai-perception-checklist,
+.ai-perception-history {
+  display: grid;
+  gap: 12px;
+}
+
+.ai-perception-check-item,
+.ai-perception-history-item {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(203, 213, 224, 0.9);
+  background: rgba(247, 250, 252, 0.92);
+}
+
+.ai-perception-check-item strong,
+.ai-perception-history-item strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text-primary);
+}
+
+.ai-perception-check-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.ai-perception-check-toggle input {
+  margin-top: 4px;
+}
+
+.ai-perception-check-copy {
+  display: grid;
+  gap: 4px;
+}
+
+.ai-perception-preview-result {
+  margin: 0;
+  padding: 16px 18px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(203, 213, 224, 0.9);
+  background: #0F172A;
+  color: #E2E8F0;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.ai-perception-inline-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: #E6FFFA;
+  color: #0F766E;
+}
+
+.ai-perception-inline-status.is-warning {
+  background: #FEF3C7;
+  color: #B45309;
+}
+
+.ai-perception-inline-status.is-blocked {
+  background: #FEF2F2;
+  color: #B91C1C;
+}
+
 @media (max-width: 1180px) {
   .settings-overview {
     grid-template-columns: 1fr;
@@ -1416,6 +1514,10 @@ p, h1, h2, h3 {
   }
 
   .reminder-debug-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ai-perception-grid {
     grid-template-columns: 1fr;
   }
 }

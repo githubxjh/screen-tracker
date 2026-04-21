@@ -1,4 +1,4 @@
-import { runApiTests, runApiMutationTests, runReminderConfigApiTests } from "./api.test.js";
+import { runAiPerceptionApiTests, runApiTests, runApiMutationTests, runReminderConfigApiTests } from "./api.test.js";
 import { runLocalAuthTests } from "./app.test.js";
 import { runDemoTests } from "./demo.test.js";
 import { runReminderDebugTests } from "./reminder-debug.test.js";
@@ -10,6 +10,7 @@ async function main() {
   runReminderDebugTests();
   await runReminderConfigApiTests();
   await runApiMutationTests();
+  await runAiPerceptionApiTests();
   await runDemoTests();
   runTimelineTests();
   runUtilsTests();
