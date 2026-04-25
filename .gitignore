@@ -22,13 +22,22 @@ logs/*.log
 Thumbs.db
 
 # IDE
-.vscode/settings.json
+.vscode/
 .idea/
 *.swp
 
 # Test temp artifacts
 tests/_tmp_pytest/
 .pytest_cache/
+.pytest-tmp/
+.tmp_pytest_local/
+
+# Personal settings
+.claude/
+
+# Personal screenshots (root-only)
+*.png
+!docs/screenshot.png
 
 # Local git worktrees
 .worktrees/

@@ -253,3 +253,25 @@
 1. **【独立实现任务】** 设计并实现 AI 感知层最小 provider 配置、provider 类型区分与 consent 记录模型
 2. **【独立实现任务】** 设计 `PerceptionSequenceView` 的本地生成逻辑与展示/告知口径
 3. **【独立实现任务】** 设计 Tier 重大变化后的 consent 撤销与重新确认流程
+
+## 2026-04-25 补充：开源准备 + RFC-0001 草案
+
+- 已完成开源准备工作：
+  - `LICENSE`：添加 MIT 许可
+  - `CONTRIBUTING.md`：贡献指南（含项目哲学、代码风格、文档约定）
+  - `.gitignore`：更新（排除 .vscode/、.claude/、.pytest-tmp/、.tmp_pytest_local/、*.png）
+  - `README.md`：以第一性原理重写，新增 UI 截图、诚实状态评估、快速启动
+  - `start.bat`：一键启动脚本（自动检测 Python 环境）
+- 已发布 RFC 草案：
+  - `RFC-0001-correction-memory-hybrid-ai.md`：
+    - 问题陈述：规则引擎的三个根本缺陷
+    - 方案：CorrectionMemory（记忆指纹 + 加权相似度匹配）
+    - Hybrid AI：记忆命中 → 规则引擎 → LLM 兜底，三级分类管道
+    - 对社区的 6 个问题（方向验证、隐私底线、功能优先级等）
+- 代码层无变动，仅有文档和配置变更
+- 当前方向：**准备将项目分享到开源社区收反馈，再做功能实现**
+
+### 当前状态
+
+- 项目已具备基本可展示性：截图、README、RFC 草案、一键启动
+- 下一优先级：等待用户决定是否推送到 GitHub、发起 Discussion，还是先实现 start.bat 等起手体验改进
