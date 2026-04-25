@@ -313,8 +313,8 @@
             <div class="section-head settings-head">
               <div>
                 <p class="eyebrow">云端 AI 感知</p>
-                <h2>本地验证授权边界与 provider 选择</h2>
-                <p class="muted">V1a 只做授权边界、consent 与 dry-run preview，不发起真实云端请求。</p>
+                <h2>本地验证授权边界、consent 与 canonical envelope</h2>
+                <p class="muted">V1b 已锁定 official_ai_perception_v1 出站契约，preview 与 real send 复用同一 contract builder。</p>
               </div>
               <div class="toolbar">
                 <button id="reloadAiPerceptionSettingsButton" class="button button-secondary" type="button">重新加载</button>
@@ -330,7 +330,7 @@
                   云端 AI 感知默认关闭，只有在你显式开启、保存设置并完成 consent 后，系统才会允许后续新会话进入出站候选链路。
                 </p>
                 <p class="muted">
-                  Layer 3 的 <code>context</code> 是独立授权项；<code>PerceptionSequenceView</code> 不等于完整 <code>RawEvent</code> 原始流。
+                  Layer 3 的 <code>context_fragments</code> 是独立授权项；<code>PerceptionSequenceView</code> 不等于完整 <code>RawEvent</code> 原始流。
                 </p>
                 <p class="muted">
                   黑名单命中后会强制切段并阻断该段预览；预览会在本地记录审计结果，但不会把任何数据真正发往云端。
@@ -371,7 +371,7 @@
             </div>
 
             <p id="aiPerceptionProviderHint" class="form-note ai-perception-provider-hint">
-              Layer 3 在 V1a 仅官方 provider 可用，第三方暂未开放。
+              Layer 3 在 V1b 仅官方 provider 可用，第三方暂未开放。
             </p>
 
             <section id="aiPerceptionConsentPanel" class="ai-perception-consent-panel">
@@ -395,7 +395,7 @@
                 <div>
                   <p class="eyebrow">Dry Run Preview</p>
                   <h3>检查某条会话在当前授权下会不会出站</h3>
-                  <p class="muted">预览只在本地构造 <code>User Payload</code> / <code>Operational Metadata</code> 结果，不执行真实云调用。</p>
+                  <p class="muted">预览使用 canonical envelope builder 构造出站契约，与真实发送复用同一构建函数。</p>
                 </div>
                 <div class="toolbar">
                   <button id="previewAiPerceptionButton" class="button" type="button">生成预览</button>

@@ -1,9 +1,13 @@
 {
   "permissions": {
     "allow": [
-      "WebSearch",
-      "Bash(npm --version)",
-      "Bash(npm install *)"
+      "Bash(\"D:\\\\anaconda\\\\envs\\\\screen-tracker\\\\python.exe\" *)",
+      "Bash(\"D:\\\\anaconda\\\\envs\\\\screen-tracker\\\\Scripts\\\\pip.exe\" *)",
+      "Bash(\"D:\\\\anaconda\\\\envs\\\\screen-tracker\\\\Scripts\\\\pytest.exe\" *)",
+      "WebFetch(domain:github.com)"
+    ],
+    "additionalDirectories": [
+      "C:\\Users\\xiepro\\.claude"
     ]
   }
 }

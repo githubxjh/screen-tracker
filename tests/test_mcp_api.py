@@ -588,9 +588,7 @@ class TestAiPerceptionApi:
                 "tier": "layer_3",
                 "context_enabled": True,
                 "confirmations": {
-                    "field_scope": True,
-                    "provider_boundary": True,
-                    "retention_boundary": True,
+                    "no_local_storage": True,
                 },
             },
             headers=auth_headers(),
@@ -609,16 +607,20 @@ class TestAiPerceptionApi:
         preview_payload = preview_response.get_json()
         assert preview_payload["allowed"] is True
         assert preview_payload["block_reason"] is None
-        assert preview_payload["user_payload"]["behavior_session"]["candidate_scene"] == "focus_work"
-        assert preview_payload["user_payload"]["behavior_session"]["window_title"] == "Screen Tracker Plan - Cursor"
-        assert preview_payload["user_payload"]["behavior_session"]["url"] == "https://docs.example.com/spec"
-        assert preview_payload["user_payload"]["context"]["workspace"] == "spec-review"
-        assert preview_payload["user_payload"]["perception_sequence_view"]["event_count"] == 2
-        assert preview_payload["user_payload"]["perception_sequence_view"]["events"][0]["relative_offset_sec"] == 0
-        assert preview_payload["user_payload"]["perception_sequence_view"]["events"][1]["relative_offset_sec"] == 12
-        assert "context" not in preview_payload["user_payload"]["perception_sequence_view"]["events"][0]
-        assert "window_title" not in preview_payload["user_payload"]["perception_sequence_view"]["events"][0]
-        assert preview_payload["operational_metadata"]["provider_id"] == "official_cloud"
+        user_payload = preview_payload["canonical_envelope"]["user_payload"]
+        assert user_payload["behavior_session"]["candidate_scene"] == "focus_work"
+        assert user_payload["behavior_session"]["window_title"] == "Screen Tracker Plan - Cursor"
+        assert user_payload["behavior_session"]["url"] == "https://docs.example.com/spec"
+        assert len(user_payload["context_fragments"]) == 3
+        kinds = {f["kind"] for f in user_payload["context_fragments"]}
+        assert kinds == {"page_title", "workspace", "selection"}
+        assert user_payload["perception_sequence_view"]["event_count"] == 2
+        assert user_payload["perception_sequence_view"]["events"][0]["offset_sec"] == 0
+        assert user_payload["perception_sequence_view"]["events"][1]["offset_sec"] == 12
+        assert "context" not in user_payload["perception_sequence_view"]["events"][0]
+        assert "window_title" not in user_payload["perception_sequence_view"]["events"][0]
+        assert preview_payload["canonical_envelope"]["operational_metadata"]["provider_id"] == "official_cloud"
+        assert preview_payload["preview_metadata"]["provider_id"] == "official_cloud"
 
     def test_submit_consent_requires_all_confirmation_items(self, client):
         client.post(
@@ -638,10 +640,7 @@ class TestAiPerceptionApi:
                 "provider_id": "official_cloud",
                 "tier": "layer_1",
                 "context_enabled": False,
-                "confirmations": {
-                    "field_scope": True,
-                    "provider_boundary": True,
-                },
+                "confirmations": {},
             },
             headers=auth_headers(),
         )
@@ -672,9 +671,7 @@ class TestAiPerceptionApi:
                 "tier": "layer_1",
                 "context_enabled": False,
                 "confirmations": {
-                    "field_scope": True,
-                    "provider_boundary": True,
-                    "retention_boundary": True,
+                    "no_local_storage": True,
                 },
             },
             headers=auth_headers(),
@@ -716,9 +713,7 @@ class TestAiPerceptionApi:
                 "tier": "layer_2",
                 "context_enabled": False,
                 "confirmations": {
-                    "field_scope": True,
-                    "provider_boundary": True,
-                    "retention_boundary": True,
+                    "no_local_storage": True,
                 },
             },
             headers=auth_headers(),

@@ -85,15 +85,15 @@ const REMINDER_TYPE_META = {
 const AI_PERCEPTION_TIER_META = {
   layer_1: {
     label: "Layer 1 · 基础感知",
-    description: "允许 app_name、activity_state、candidate_scene、duration_sec。",
+    description: "app_name、activity_state、candidate_scene、duration_sec",
   },
   layer_2: {
-    label: "Layer 2 · 场景理解",
-    description: "在 Layer 1 基础上允许 window_title、url。",
+    label: "Layer 2 · 场景理解（推荐）",
+    description: "Layer 1 全部 + window_title、url",
   },
   layer_3: {
     label: "Layer 3 · 深度感知",
-    description: "在 Layer 2 基础上允许 PerceptionSequenceView，并可单独授权 context。",
+    description: "Layer 2 全部 + PerceptionSequenceView、context_fragments（可独立授权）",
   },
 };
 
@@ -605,7 +605,9 @@ function hasAllAiPerceptionConfirmationsChecked() {
   if (!noticeIds.length) {
     return false;
   }
-  return noticeIds.every((id) => state.aiPerceptionConfirmations[id]);
+  // Must have a tier selected (from tier options or settings) and all confirmations checked
+  const hasTier = Boolean(state.pendingAiPerception?.selected_tier);
+  return hasTier && noticeIds.every((id) => state.aiPerceptionConfirmations[id]);
 }
 
 function getAiPerceptionReasonLabel(reason, fallback = "未说明原因") {
@@ -634,7 +636,7 @@ function getAiPerceptionPreviewFeedback(preview) {
   if (preview.allowed) {
     return {
       tone: "info",
-      message: "AI 感知预览已生成，可检查 User Payload 与 Operational Metadata。",
+      message: "AI 感知预览已生成，可检查 canonical envelope（user_payload + operational_metadata）。",
     };
   }
   if (preview.block_reason === "blacklisted_app_segment") {
@@ -643,9 +645,10 @@ function getAiPerceptionPreviewFeedback(preview) {
       message: "该段会话不可出站。",
     };
   }
+  const failCloseMsg = preview.preview_metadata?.fail_close_message;
   return {
     tone: "error",
-    message: `该会话当前不可出站：${getAiPerceptionReasonLabel(preview.block_reason)}`,
+    message: failCloseMsg || `该会话当前不可出站：${getAiPerceptionReasonLabel(preview.block_reason)}`,
   };
 }
 
@@ -1673,11 +1676,11 @@ function renderAiPerceptionProviderHint() {
   }
 
   if (state.pendingAiPerception.selected_tier === "layer_3") {
-    dom.aiPerceptionProviderHint.textContent = "Layer 3 在 V1a 仅官方 provider 可用，第三方暂未开放。";
+    dom.aiPerceptionProviderHint.textContent = "Layer 3 在 V1b 仅官方 provider 可用，第三方暂未开放。";
     return;
   }
 
-  dom.aiPerceptionProviderHint.textContent = provider.status_reason || "当前 provider 仅用于本地授权边界预览，不发起真实云端请求。";
+  dom.aiPerceptionProviderHint.textContent = provider.status_reason || "当前 provider 用于本地授权边界预览与 canonical envelope 构建。";
 }
 
 function renderAiPerceptionNoticeList() {
@@ -1686,12 +1689,63 @@ function renderAiPerceptionNoticeList() {
   }
 
   dom.aiPerceptionNoticeList.innerHTML = "";
+  const tierOptions = state.aiPerceptionConfig?.tier_options || [];
   const notices = state.aiPerceptionConfig?.notice_requirements || [];
-  if (!notices.length) {
-    dom.aiPerceptionNoticeList.append(createEmptyState("当前没有可展示的 consent 告知项。"));
-    return;
+  const selectedTier = state.pendingAiPerception?.selected_tier || "layer_2";
+  const disabled = !state.pendingAiPerception?.cloud_enabled || state.runtimeMode.isDemo;
+
+  // Render tier options
+  if (tierOptions.length) {
+    const tierSection = document.createElement("div");
+    tierSection.className = "ai-perception-tier-options";
+
+    for (const opt of tierOptions) {
+      const item = document.createElement("article");
+      item.className = `ai-perception-check-item${opt.tier === selectedTier ? " is-selected" : ""}`;
+
+      const toggle = document.createElement("label");
+      toggle.className = "ai-perception-check-toggle";
+
+      const radio = document.createElement("input");
+      radio.type = "radio";
+      radio.name = "ai_perception_tier_consent";
+      radio.value = opt.tier;
+      radio.checked = opt.tier === selectedTier;
+      radio.disabled = disabled;
+
+      radio.addEventListener("change", () => {
+        if (radio.checked && state.pendingAiPerception) {
+          state.pendingAiPerception.selected_tier = opt.tier;
+          if (dom.aiPerceptionTierSelect) {
+            dom.aiPerceptionTierSelect.value = opt.tier;
+          }
+          if (dom.aiPerceptionContextEnabled) {
+            dom.aiPerceptionContextEnabled.disabled = opt.tier !== "layer_3";
+          }
+          renderAiPerceptionNoticeList();
+        }
+      });
+
+      const copy = document.createElement("div");
+      copy.className = "ai-perception-check-copy";
+
+      const title = document.createElement("strong");
+      title.textContent = opt.label + (opt.recommended ? " ★" : "");
+
+      const desc = document.createElement("p");
+      desc.className = "muted";
+      desc.textContent = opt.description;
+
+      copy.append(title, desc);
+      toggle.append(radio, copy);
+      item.append(toggle);
+      tierSection.append(item);
+    }
+
+    dom.aiPerceptionNoticeList.append(tierSection);
   }
 
+  // Render single confirmation: no_local_storage
   for (const notice of notices) {
     const item = document.createElement("article");
     item.className = "ai-perception-check-item";
@@ -1703,7 +1757,12 @@ function renderAiPerceptionNoticeList() {
     checkbox.type = "checkbox";
     checkbox.dataset.confirmationId = notice.id;
     checkbox.checked = Boolean(state.aiPerceptionConfirmations[notice.id]);
-    checkbox.disabled = !state.pendingAiPerception?.cloud_enabled || state.runtimeMode.isDemo;
+    checkbox.disabled = disabled;
+
+    checkbox.addEventListener("change", () => {
+      state.aiPerceptionConfirmations[notice.id] = checkbox.checked;
+      updateAiPerceptionButtonStates();
+    });
 
     const copy = document.createElement("div");
     copy.className = "ai-perception-check-copy";
@@ -1720,6 +1779,12 @@ function renderAiPerceptionNoticeList() {
     item.append(toggle);
     dom.aiPerceptionNoticeList.append(item);
   }
+
+  if (!tierOptions.length && !notices.length) {
+    dom.aiPerceptionNoticeList.append(createEmptyState("当前没有可展示的 consent 告知项。"));
+  }
+
+  updateAiPerceptionButtonStates();
 }
 
 function renderAiPerceptionHistory(container, items, emptyMessage, formatter) {
@@ -1901,7 +1966,7 @@ async function submitAiPerceptionConsent() {
     return;
   }
   if (!hasAllAiPerceptionConfirmationsChecked()) {
-    showBanner("请逐项勾选三条授权告知后再提交 consent。", "info");
+    showBanner("请选择一个授权层级并确认技术承诺后再提交 consent。", "info");
     return;
   }
 

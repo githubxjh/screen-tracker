@@ -68,6 +68,12 @@ if not hasattr(app, "post"):
     app.post = lambda rule, **options: app.route(rule, methods=["POST"], **options)
 
 
+@app.route("/ui/")
+def ui_index():
+    from flask import send_from_directory
+    return send_from_directory(str(UI_DIR), "index.html")
+
+
 def error_resp(code: str, message: str, retryable: bool = False, status: int = 400):
     return jsonify({"error": {"code": code, "message": message, "retryable": retryable}}), status
 

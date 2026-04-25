@@ -184,7 +184,9 @@ V1 与后续增强应分开处理：
 
 ### 2.6 AI 感知层数据授权框架
 
-本节只定义**数据出站授权边界**，不定义具体云端接口或 UI 实现。所有授权均建立在 § 2.2 的既有隐私红线之内；用户不能通过 consent 突破“不采”的边界。
+本节定义**数据出站授权边界与外部出站契约**，不定义具体云端接口的内部实现。所有授权均建立在 § 2.2 的既有隐私红线之内；用户不能通过 consent 突破”不采”的边界。
+
+> 适用阶段说明：本节大部分条款针对”用户自填 API key 直连 AI provider”的开源场景。标注 `[收费版]` 的条款适用于产品方自建 AI 服务的未来阶段，当前无需实现。
 
 #### 分级授权模型
 
@@ -218,26 +220,51 @@ V1 与后续增强应分开处理：
 
 需用户单独确认后才允许增加以下字段：
 
-- `context`
+- `context_fragments`（独立授权，不与 `PerceptionSequenceView` 绑定）
 - `PerceptionSequenceView`
 
-`context` 保持独立授权，不与 `PerceptionSequenceView` 绑定。
+`PerceptionSequenceView` 不是完整 `RawEvent` 原始流，而是为云端分析准备的脱敏事件序列视图。外部 wire shape 已锁定为 v1：
 
-`PerceptionSequenceView` 不是完整 `RawEvent` 原始流，而是为云端分析准备的脱敏事件序列视图。当前只锁定以下字段边界，不锁定最终 wire shape：
+```json
+{
+  “version”: “v1”,
+  “event_count”: 2,
+  “events”: [
+    {
+      “offset_sec”: 0,
+      “event_type”: “foreground_change”,
+      “app_name”: “cursor”,
+      “activity_state”: “active”
+    },
+    {
+      “offset_sec”: 40,
+      “event_type”: “activity_tick”,
+      “app_name”: “cursor”,
+      “activity_state”: “active”
+    }
+  ]
+}
+```
 
-| 允许字段 | 禁止字段 |
+字段规则：
+
+| 字段 | 规则 |
 |------|------|
-| `event_type` | 完整 `window_title` 路径噪点 |
-| `app_name` | 毫秒级精确时间戳 |
-| 相对时间差（秒级） | `context` 字段 |
-| `activity_state` | 任何黑名单应用字段 |
+| `version` | 必填，固定 `v1` |
+| `event_count` | 必填，必须等于 `events.length` |
+| `offset_sec` | 必填，整数秒，从**会话起点**算起的累计偏移（绝对偏移，非 delta），单调不减 |
+| `event_type` | 必填 |
+| `app_name` | 必填 |
+| `activity_state` | 必填 |
 
-完整 `RawEvent` 原始流当前不进入本授权框架；若后续需要开放，必须另起重大变更评审。
+明确禁止字段：绝对时间戳、`event_id`、`source`、`window_title`、`url`、`context`、`exe_name`、黑名单应用相关任何字段。
+
+完整 `RawEvent` 原始流不进入本授权框架；若后续需要开放，必须另起重大变更评审。
 
 能力目标：
 
 - 工作流模式分析
-- 习惯模式识别
+- 习惯模式识别（`offset_sec` 绝对偏移保留会话内完整节奏信息）
 - 更深层的个性化建议
 
 #### 永远不出站清单
@@ -255,57 +282,101 @@ V1 与后续增强应分开处理：
 1. 黑名单应用一旦命中，强制切段。
 2. 切出的敏感会话本地保留，但不可出站。
 3. 切断前的完整会话不对外出站。
+4. **含黑名单切段的会话必须在进入出站 envelope 之前完成过滤**；provider adapter 不接收含敏感片段的原始 BehaviorSession。
 
-#### 首次开启时的最小告知要求
+#### 外部出站 Envelope（canonical outbound contract v1）
 
-首次开启云端功能时，必须同时展示：
+所有出站请求采用统一 envelope，不把内部数据结构直接映射：
 
-1. 当前授权的感知层级和对应字段范围
-2. 服务提供方类型：官方云端或第三方；两者必须视觉区分，不得混作同一信任级别
-3. 官方云端最小保留契约
+```json
+{
+  “contract_version”: “ai_perception_v1”,
+  “user_payload”: {
+    “tier”: “layer_1 | layer_2 | layer_3”,
+    “behavior_session”: {},
+    “perception_sequence_view”: {},
+    “context_fragments”: []
+  },
+  “operational_metadata”: {}
+}
+```
 
-#### 官方云端最小保留契约
+`user_payload.behavior_session` 字段规则：
 
-官方云端及其受控下游处理方必须按以下两层区分对用户告知：
+| 字段 | 适用层级 | 规则 |
+|------|----------|------|
+| `app_name` | 1/2/3 | 必填；本地缺失时可为 `null` |
+| `activity_state` | 1/2/3 | 必填；本地缺失时可为 `null` |
+| `candidate_scene` | 1/2/3 | 必填；本地缺失时可为 `null` |
+| `duration_sec` | 1/2/3 | 必填；整数秒；定义为请求时刻的累计持续秒数（快照值），与最终会话时长可能不一致 |
+| `window_title` | 2/3 | 已授权时出现，缺失可为 `null`；**未授权时必须 `omit`，不是 `null`** |
+| `url` | 2/3 | 已授权时出现，缺失可为 `null`；**未授权时必须 `omit`** |
 
-- `User Payload`
-  - 指 `PerceptionSequenceView`、`context`、`BehaviorSession` 等用户行为数据
-  - 推断完成后立即丢弃
-  - 不落盘存储
-  - 不用于模型训练
-- `Operational Metadata`
-  - 指请求时间戳、调用量、错误码、账单记录等最小运营元数据
-  - 可按最小必要原则短期保留
-  - 具体保留期限不在本规格锁定，需在后续实现规范中另行约定
+`user_payload.context_fragments` 规则：
 
-若实际供应商、受控下游处理方或元数据保留策略发生变化，必须重新告知用户。
+- 仅在层级 3 且用户单独授权 `context_fragments` 时出现；未授权时必须 `omit`
+- 已授权但当前无内容时允许传 `[]`
+- 每个 fragment 仅允许：`source`、`kind`、`text`
+- 明确禁止：任意嵌套 JSON、原始 DOM/HTML、OCR 原文、剪贴板原文、截图引用
+- 长度边界（V1 保守默认值，可在后续版本根据实际效果调整）：单个 `text` 最长 512 字符，单次请求最多 3 个 fragments，`text` 总长度上限 1024 字符
+
+`operational_metadata` 最小字段集（开源版存储在用户本地）：
+
+- 允许：`request_id`、`provider_id`、`contract_version`、`consent_version`、`requested_at`、`response_status`、`latency_ms`、`error_code`、`client_version`
+- 禁止：`session_id`、`app_name`、`window_title`、`url`、`context`、任何 payload 摘要或可逆映射字段
+
+#### Provider Adapter 运行时边界
+
+1. **fail-close**：provider 调用失败时直接返回失败，不自动降 tier，不自动换 provider
+2. **不自动回退第三方**：即使第三方配置存在，也不允许以可用性为由自动切换
+3. **不落盘用户内容负载**：`user_payload` 只在内存中，推断完成或失败后立即释放
+4. **不做历史补发**：consent 生效前历史会话不补发；失败请求不落盘排队
+5. **Preview 与 Real Send 强制复用同一 Contract Builder（规格硬约束）**：不能出现”preview 看到的是 A，真实出站发的是 B”；代码审计时需验证两者调用同一构建函数
+6. **fail-close 时 UI 必须告知**：明确提示”云端 AI 感知暂时不可用，本地记录不受影响”，不允许静默失败
+
+#### Consent UI
+
+采用**选项式 UI**，而不是法律文本：
+
+- 用户选择数据发送层级（Layer 1/2/3），每个选项旁简洁说明包含哪些字段
+- 提供推荐默认选项（Layer 2），用户可以在首次使用后调整
+- 唯一保留的技术承诺是”推断完成后本地不保留副本”，对应 adapter 运行时边界第 3 条
+
+#### 数据保留策略（开源版）
+
+- 请求级最小运营元数据：默认保留 30 天（用户可配置）
+- 账单日级聚合：默认保留 180 天（用户可配置）；只允许保留日期、调用量、token 总量，不含会话粒度字段
+- 开源版数据存储在用户本地，不存储在产品方服务器
+
+#### Consent 重新确认触发矩阵
+
+以下任一变化发生时，必须撤销旧 consent 并重新确认：
+
+| 变化 | 是否重新 consent |
+|------|------------------|
+| 首次开启云端 AI 感知 | 是 |
+| provider 从关闭切换到启用 | 是 |
+| tier（感知层级）变化 | 是 |
+| 当前层级的出站字段清单新增或删除字段 | 是 |
+| `context_fragments` 独立授权开关变化 | 是 |
+| `contract_version` 变化 | 是 |
+| `Operational Metadata` 保留时长变化 | 是 |
+| `[收费版]` 官方 provider 受控下游处理方名单变化 | 是 |
+| 仅文案润色，不改变字段/保留策略/provider 边界 | 否 |
+| 告知界面的视觉设计变化 | 否 |
+
+当感知层级发生重大定义变化时，必须撤销现有存量 consent，并要求用户重新确认。
 
 #### 第三方 Provider 边界
 
-当用户配置第三方 provider 时，系统必须承担以下责任：
+当用户配置第三方 provider 时，系统必须：
 
-1. 明确标识“你正在使用自定义第三方服务，官方不对其数据处理方式负责”
+1. 明确标识”你正在使用自定义第三方服务，官方不对其数据处理方式负责”
 2. 第三方 endpoint 默认关闭，不得静默启用
 3. 切换或更新 endpoint 时，必须重新展示字段范围并确认
 4. 不允许因官方云端不可用而自动回退到第三方 provider
 
 第三方数据保留策略默认视为未知，界面必须明确提示由用户自行评估。
-
-#### Tier 变更与 Consent 规则
-
-以下任一变化均属于隐私边界重大变更，必须重新进入 `REVIEW_PROTOCOL.md` 定义的评审闭环：
-
-- 字段归属变化
-- 默认开启状态变化
-- 永不出站清单变化
-
-当感知层级发生重大定义变化时，必须撤销现有存量 consent，并要求用户重新确认。
-
-以下内容不属于重大变更，可在实现阶段调整：
-
-- 字段展示描述文字
-- 告知界面的视觉设计
-- 示例文案
 
 #### Phase 归属边界
 

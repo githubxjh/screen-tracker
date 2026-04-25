@@ -168,7 +168,27 @@
   - 不要再把 `continue_tracking` 当作当前系统里的可配置或可调试提醒类型
   - 若发现旧库里仍有 `continue_tracking` 记录，把它们视为历史审计数据，不做迁移删除
 
-## 2026-04-20 补充交接：AI 感知层授权决策已生效
+## 2026-04-24 补充交接：AI 感知层 V1b Provider 出站契约定版
+
+- 已完成：
+  - `需求文档/变更评审/2026-04-21_ai_perception_v1b_provider_contract/99_决策.md` 已写入
+  - 主规格书 `§ 2.6` 已更新为完整 V1b provider contract 规范（wire shape、envelope、consent 矩阵、adapter 边界、数据保留）
+  - 待验证清单中 `Operational Metadata 保留期限` 和 `PerceptionSequenceView 实现规范` 已标记为已锁定
+  - `STATUS.md` 已同步
+
+- 关键决策摘要（下一位 AI 必读）：
+  - `offset_sec` 是**会话起点绝对偏移**，不是 delta，设计上保留完整节奏信息便于 AI 习惯分析
+  - Consent 是**选项式 UI**（用户选 Layer），不是法律文案弹窗
+  - Provider Adapter 的**内存释放**是代码建议，不是规格硬约束（收费版升级）
+  - `token_usage` / `billing_amount` 移出对外 envelope，作为本地 audit 记录
+  - **Preview 与 Real Send 必须复用同一 Contract Builder**（规格硬约束）
+
+- 下一位 AI 如果继续 AI 感知层实现：
+  - 先读 `需求文档/变更评审/2026-04-21_ai_perception_v1b_provider_contract/99_决策.md`
+  - 再读主规格书 `§ 2.6`（已更新为完整 V1b 规范）
+  - 实现顺序建议：canonical envelope builder → PerceptionSequenceView 生成逻辑 → Consent 选项式 UI → provider adapter 骨架
+  - 不要把 adapter 内存释放做成规格级约束；代码层 `del payload` 即可
+  - 不要在 envelope 里包含 `token_usage` / `billing_amount`
 
 - 已完成：
   - 已按 `需求文档/变更评审/2026-04-20_cloud_labeling_api_privacy/99_决策.md` 完成文档同步链

@@ -3,8 +3,8 @@
 """
 AI 感知层授权与预览服务。
 
-V1a 目标是把授权边界、本地 consent 状态机和 dry-run preview 落地，
-不做真实云端调用。
+V1b 在 V1a 本地边界闭环基础上，锁定 canonical outbound contract v1、
+consent 选项式 UI 和 PerceptionSequenceView wire shape，并接入真实云端出站骨架。
 """
 
 from __future__ import annotations
@@ -30,8 +30,8 @@ class ConsentVersion:
 
 
 CURRENT_CONSENT_VERSION = ConsentVersion(
-    version_id="2026-04-20.v1a",
-    updated_at="2026-04-20T00:00:00+08:00",
+    version_id="2026-04-25.v1b",
+    updated_at="2026-04-25T00:00:00+08:00",
 )
 
 TIER_ORDER = {
@@ -45,6 +45,8 @@ DEFAULT_SETTINGS = {
     "selected_provider_id": "official_cloud",
     "selected_tier": PerceptionTier.LAYER_1.value,
     "context_enabled": False,
+    "retention_request_days": 30,
+    "retention_aggregate_days": 180,
 }
 
 DEFAULT_PROVIDER_PROFILES = [
@@ -56,7 +58,7 @@ DEFAULT_PROVIDER_PROFILES = [
         "available": True,
         "enabled": False,
         "max_tier": PerceptionTier.LAYER_3.value,
-        "status_reason": "V1a 仅提供本地边界验证，不发起真实云端请求。",
+        "status_reason": "V1b 已锁定 canonical outbound contract，真实云端出站接入中。",
     },
     {
         "provider_id": "custom_http",
@@ -66,7 +68,7 @@ DEFAULT_PROVIDER_PROFILES = [
         "available": False,
         "enabled": False,
         "max_tier": PerceptionTier.LAYER_2.value,
-        "status_reason": "V1a 暂不开放第三方 provider，当前仅保留占位与责任边界说明。",
+        "status_reason": "V1b 第三方 provider 继续保留占位与责任边界说明，不进入真实发送路径。",
     },
 ]
 
@@ -80,26 +82,38 @@ DEFAULT_BLACKLIST_APPS = {
 }
 
 CONSENT_CONFIRMATION_KEYS = (
-    "field_scope",
-    "provider_boundary",
-    "retention_boundary",
+    "no_local_storage",
 )
+
+TIER_OPTIONS = [
+    {
+        "tier": "layer_1",
+        "label": "Layer 1 · 基础感知",
+        "description": "应用名、活跃状态、场景分类、持续时长",
+        "fields": ["app_name", "activity_state", "candidate_scene", "duration_sec"],
+        "recommended": False,
+    },
+    {
+        "tier": "layer_2",
+        "label": "Layer 2 · 场景理解（推荐）",
+        "description": "Layer 1 全部 + 窗口标题、URL",
+        "fields": ["app_name", "activity_state", "candidate_scene", "duration_sec", "window_title", "url"],
+        "recommended": True,
+    },
+    {
+        "tier": "layer_3",
+        "label": "Layer 3 · 深度感知",
+        "description": "Layer 2 全部 + 行为序列视图、上下文摘要",
+        "fields": ["app_name", "activity_state", "candidate_scene", "duration_sec", "window_title", "url", "PerceptionSequenceView", "context_fragments"],
+        "recommended": False,
+    },
+]
 
 NOTICE_REQUIREMENTS = [
     {
-        "id": "field_scope",
-        "title": "当前授权层级与字段范围",
-        "description": "你将确认当前 tier 下哪些字段允许出站，以及哪些字段仍然保留在本地。",
-    },
-    {
-        "id": "provider_boundary",
-        "title": "服务提供方边界",
-        "description": "官方云端与第三方 provider 必须明确区分，第三方的数据处理方式不由官方背书。",
-    },
-    {
-        "id": "retention_boundary",
-        "title": "官方云端保留边界",
-        "description": "User Payload 仅用于当次推断；Operational Metadata 仅保留最小必要范围，具体时长待后续实现规范锁定。",
+        "id": "no_local_storage",
+        "title": "推断完成后本地不保留副本",
+        "description": "用户内容负载仅在内存中处理，推断完成或失败后立即释放，不落盘存储。",
     },
 ]
 
@@ -111,25 +125,37 @@ THIRD_PARTY_BOUNDARIES = [
 ]
 
 OFFICIAL_CONTRACT = {
-    "user_payload": [
-        "PerceptionSequenceView、context、BehaviorSession 等用户行为数据",
-        "用于当次推断，不用于模型训练",
-        "推断完成后应按最小原则即时丢弃",
-    ],
+    "contract_version": "official_ai_perception_v1",
+    "user_payload": {
+        "layer_1": ["app_name", "activity_state", "candidate_scene", "duration_sec"],
+        "layer_2": ["app_name", "activity_state", "candidate_scene", "duration_sec", "window_title", "url"],
+        "layer_3": ["app_name", "activity_state", "candidate_scene", "duration_sec", "window_title", "url", "context_fragments", "PerceptionSequenceView"],
+    },
     "operational_metadata": [
-        "请求时间戳、调用量、错误码、账单记录等最小运营元数据",
-        "可短期保留，但具体期限不在 V1a 代码中锁定",
+        "request_id, provider_id, contract_version, consent_version, requested_at",
+        "response_status, latency_ms, error_code, client_version",
+        "不包含 token_usage / billing_amount（本地 audit 记录）",
+        "不包含 session_id / app_name / window_title / url / context",
+        "请求级元数据默认保留 30 天，日级聚合默认保留 180 天（用户可配置）",
+    ],
+    "runtime_boundaries": [
+        "fail-close：官方 provider 调用失败时直接返回失败，不自动降级或切换",
+        "不落盘：user_payload 只在内存中存在，推断完成或失败后立即释放",
+        "不历史补发：consent 生效前的历史会话不补发，失败请求不落盘排队",
+        "preview 与 real send 强制复用同一 contract builder",
     ],
 }
 
 AI_PERCEPTION_DDL = """
 CREATE TABLE IF NOT EXISTS ai_perception_settings (
-    settings_id         INTEGER PRIMARY KEY CHECK (settings_id = 1),
-    cloud_enabled       INTEGER NOT NULL DEFAULT 0,
-    selected_provider_id TEXT NOT NULL DEFAULT 'official_cloud',
-    selected_tier       TEXT NOT NULL DEFAULT 'layer_1',
-    context_enabled     INTEGER NOT NULL DEFAULT 0,
-    updated_at          TEXT NOT NULL
+    settings_id            INTEGER PRIMARY KEY CHECK (settings_id = 1),
+    cloud_enabled          INTEGER NOT NULL DEFAULT 0,
+    selected_provider_id   TEXT NOT NULL DEFAULT 'official_cloud',
+    selected_tier          TEXT NOT NULL DEFAULT 'layer_1',
+    context_enabled        INTEGER NOT NULL DEFAULT 0,
+    retention_request_days INTEGER NOT NULL DEFAULT 30,
+    retention_aggregate_days INTEGER NOT NULL DEFAULT 180,
+    updated_at             TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS ai_provider_profiles (
@@ -215,11 +241,11 @@ def latest_non_empty(values: Iterable[Any]) -> Any:
 
 
 class PerceptionSequenceViewBuilder:
-    """构造内部标准 DTO，不暴露完整 RawEvent 原始流。"""
+    """构造 canonical outbound DTO v1（脱敏序列视图），不暴露完整 RawEvent 原始流。"""
 
     def build(self, events: List[dict]) -> dict:
         if not events:
-            return {"version": "v1a", "event_count": 0, "events": []}
+            return {"version": "v1", "event_count": 0, "events": []}
 
         ordered_events = sorted(events, key=lambda item: item["occurred_at"])
         base_time = parse_iso(ordered_events[0]["occurred_at"])
@@ -231,15 +257,96 @@ class PerceptionSequenceViewBuilder:
                     "event_type": event.get("event_type") or "unknown",
                     "app_name": event.get("app_name"),
                     "activity_state": event.get("activity_state"),
-                    "relative_offset_sec": int((occurred_at - base_time).total_seconds()),
+                    "offset_sec": int((occurred_at - base_time).total_seconds()),
                 }
             )
 
         return {
-            "version": "v1a",
+            "version": "v1",
             "event_count": len(payload_events),
             "events": payload_events,
         }
+
+
+CONTEXT_FRAGMENT_MAX_TEXT = 512
+CONTEXT_FRAGMENT_MAX_TOTAL = 1024
+CONTEXT_FRAGMENT_MAX_COUNT = 3
+
+
+def build_canonical_envelope_v1(
+    *,
+    tier: str,
+    behavior_session: dict,
+    perception_sequence_view: Optional[dict],
+    context_fragments: Optional[List[dict]],
+    provider_id: str,
+    consent_version: str,
+    client_version: str = "0.1.0",
+) -> dict:
+    """构造 official_ai_perception_v1 出站 envelope（preview 与 real send 共用）。"""
+    user_payload: Dict[str, Any] = {
+        "tier": tier,
+        "behavior_session": behavior_session,
+    }
+    if perception_sequence_view is not None:
+        user_payload["perception_sequence_view"] = perception_sequence_view
+    if context_fragments is not None:
+        user_payload["context_fragments"] = context_fragments
+
+    return {
+        "contract_version": "official_ai_perception_v1",
+        "user_payload": user_payload,
+        "operational_metadata": {
+            "request_id": _generate_request_id(),
+            "provider_id": provider_id,
+            "contract_version": "official_ai_perception_v1",
+            "consent_version": consent_version,
+            "requested_at": now_iso(),
+            "response_status": None,
+            "latency_ms": None,
+            "error_code": None,
+            "client_version": client_version,
+        },
+    }
+
+
+def _generate_request_id() -> str:
+    return f"req_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}_{secrets.token_hex(6)}"
+
+
+def build_context_fragments(context: Optional[dict]) -> Optional[List[dict]]:
+    """将自由形态 context dict 转为受控 context_fragments 列表。
+
+    规则（V1 保守默认值，后续可根据实际效果调整）：
+    - 单条 text 最长 512 字符
+    - 最多 3 条 fragments
+    - text 总长上限 1024 字符
+    """
+    if not context:
+        return None
+
+    fragments: List[dict] = []
+    total_chars = 0
+
+    for key, value in context.items():
+        if not isinstance(value, (str, int, float, bool)):
+            continue
+        text = str(value).strip()
+        if not text:
+            continue
+        if len(fragments) >= CONTEXT_FRAGMENT_MAX_COUNT:
+            break
+        truncated = text[:CONTEXT_FRAGMENT_MAX_TEXT]
+        if total_chars + len(truncated) > CONTEXT_FRAGMENT_MAX_TOTAL:
+            remaining = CONTEXT_FRAGMENT_MAX_TOTAL - total_chars
+            if remaining > 0:
+                truncated = truncated[:remaining]
+            else:
+                break
+        fragments.append({"source": "context", "kind": key, "text": truncated})
+        total_chars += len(truncated)
+
+    return fragments if fragments else None
 
 
 class AiPerceptionService:
@@ -248,17 +355,21 @@ class AiPerceptionService:
 
     def ensure_storage(self, db) -> None:
         db.conn.executescript(AI_PERCEPTION_DDL)
+        self._migrate_settings_columns(db)
         db.conn.execute(
             """
             INSERT OR IGNORE INTO ai_perception_settings
-            (settings_id, cloud_enabled, selected_provider_id, selected_tier, context_enabled, updated_at)
-            VALUES (1, ?, ?, ?, ?, ?)
+            (settings_id, cloud_enabled, selected_provider_id, selected_tier, context_enabled,
+             retention_request_days, retention_aggregate_days, updated_at)
+            VALUES (1, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 int(DEFAULT_SETTINGS["cloud_enabled"]),
                 DEFAULT_SETTINGS["selected_provider_id"],
                 DEFAULT_SETTINGS["selected_tier"],
                 int(DEFAULT_SETTINGS["context_enabled"]),
+                DEFAULT_SETTINGS["retention_request_days"],
+                DEFAULT_SETTINGS["retention_aggregate_days"],
                 now_iso(),
             ),
         )
@@ -315,6 +426,7 @@ class AiPerceptionService:
             "consent_required": consent_required,
             "consent_version": CURRENT_CONSENT_VERSION.version_id,
             "notice_requirements": NOTICE_REQUIREMENTS,
+            "tier_options": TIER_OPTIONS,
             "third_party_boundaries": THIRD_PARTY_BOUNDARIES,
             "official_contract": OFFICIAL_CONTRACT,
         }
@@ -331,7 +443,8 @@ class AiPerceptionService:
         db.conn.execute(
             """
             UPDATE ai_perception_settings
-            SET cloud_enabled = ?, selected_provider_id = ?, selected_tier = ?, context_enabled = ?, updated_at = ?
+            SET cloud_enabled = ?, selected_provider_id = ?, selected_tier = ?, context_enabled = ?,
+                retention_request_days = ?, retention_aggregate_days = ?, updated_at = ?
             WHERE settings_id = 1
             """,
             (
@@ -339,6 +452,8 @@ class AiPerceptionService:
                 next_settings["selected_provider_id"],
                 next_settings["selected_tier"],
                 int(next_settings["context_enabled"]),
+                next_settings["retention_request_days"],
+                next_settings["retention_aggregate_days"],
                 now_iso(),
             ),
         )
@@ -373,7 +488,8 @@ class AiPerceptionService:
             "updated": True,
             "settings": {
                 key: bundle[key]
-                for key in ("cloud_enabled", "selected_provider_id", "selected_tier", "context_enabled")
+                for key in ("cloud_enabled", "selected_provider_id", "selected_tier", "context_enabled",
+                            "retention_request_days", "retention_aggregate_days")
             },
             "consent_required": bundle["consent_required"],
             "active_consent": bundle["active_consent"],
@@ -442,7 +558,10 @@ class AiPerceptionService:
             matched_blacklist=False,
             preview_only=False,
             consent_id=consent_id,
-            details={"confirmations": sorted(confirmations.keys())},
+            details={
+                "confirmations": sorted(confirmations.keys()),
+                "tier_label": tier,
+            },
         )
         db.conn.commit()
 
@@ -479,6 +598,7 @@ class AiPerceptionService:
         allowed = block_reason is None
         consent_id = active_consent["consent_id"] if active_consent else None
 
+        provider_type = self._provider_type(settings["providers"], settings["selected_provider_id"])
         preview = {
             "session_id": session_id,
             "allowed": allowed,
@@ -488,19 +608,22 @@ class AiPerceptionService:
                 key: settings[key]
                 for key in ("cloud_enabled", "selected_provider_id", "selected_tier", "context_enabled")
             },
-            "user_payload": None,
-            "operational_metadata": {
+            "canonical_envelope": None,
+            "preview_metadata": {
                 "provider_id": settings["selected_provider_id"],
-                "provider_type": self._provider_type(settings["providers"], settings["selected_provider_id"]),
+                "provider_type": provider_type,
                 "preview_generated_at": now_iso(),
                 "preview_only": True,
                 "consent_version": CURRENT_CONSENT_VERSION.version_id,
+                "fail_close_message": None,
             },
             "stripped_fields": self._stripped_fields(settings["selected_tier"], settings["context_enabled"]),
         }
 
         if allowed:
-            preview["user_payload"] = self._build_user_payload(settings, session, events)
+            preview["canonical_envelope"] = self._build_user_payload(settings, session, events)
+        else:
+            preview["preview_metadata"]["fail_close_message"] = self._fail_close_message(block_reason)
 
         self._insert_audit(
             db,
@@ -519,11 +642,25 @@ class AiPerceptionService:
         db.conn.commit()
         return preview
 
+    @staticmethod
+    def _fail_close_message(block_reason: Optional[str]) -> Optional[str]:
+        if not block_reason:
+            return None
+        messages = {
+            "cloud_disabled": "云端 AI 感知暂时不可用（云端感知已关闭），本地记录不受影响。",
+            "consent_required": "云端 AI 感知暂时不可用（等待授权确认），本地记录不受影响。",
+            "history_before_consent": "云端 AI 感知暂时不可用（会话开始于授权之前），本地记录不受影响。",
+            "blacklisted_app_segment": "云端 AI 感知暂时不可用（会话包含受保护应用），本地记录不受影响。",
+        }
+        return messages.get(block_reason, f"云端 AI 感知暂时不可用（{block_reason}），本地记录不受影响。")
+
     def _validated_settings_payload(self, db, payload: dict, current: dict) -> dict:
         provider_id = payload.get("selected_provider_id", current["selected_provider_id"])
         tier = payload.get("selected_tier", current["selected_tier"])
         cloud_enabled = bool(payload.get("cloud_enabled", current["cloud_enabled"]))
         context_enabled = bool(payload.get("context_enabled", current["context_enabled"]))
+        retention_request_days = int(payload.get("retention_request_days", current.get("retention_request_days", 30)))
+        retention_aggregate_days = int(payload.get("retention_aggregate_days", current.get("retention_aggregate_days", 180)))
 
         if tier not in TIER_ORDER:
             raise ValueError("selected_tier must be one of: layer_1, layer_2, layer_3")
@@ -536,7 +673,7 @@ class AiPerceptionService:
         if not provider["available"]:
             raise ValueError(provider["status_reason"] or "Selected provider is not available.")
         if tier_at_least(tier, PerceptionTier.LAYER_3.value) and not provider["is_official"]:
-            raise ValueError("layer_3 is only available for the official provider in V1a")
+            raise ValueError("layer_3 is only available for the official provider in V1b")
         if TIER_ORDER[tier] > TIER_ORDER[provider["max_tier"]]:
             raise ValueError(f"{provider_id} does not support {tier}")
 
@@ -545,6 +682,8 @@ class AiPerceptionService:
             "selected_provider_id": provider_id,
             "selected_tier": tier,
             "context_enabled": context_enabled,
+            "retention_request_days": retention_request_days,
+            "retention_aggregate_days": retention_aggregate_days,
         }
 
     def _detect_invalidation_reason(self, current: dict, next_settings: dict) -> Optional[str]:
@@ -554,6 +693,10 @@ class AiPerceptionService:
             return "tier_changed"
         if bool(current["context_enabled"]) != bool(next_settings["context_enabled"]):
             return "context_scope_changed"
+        if int(current.get("retention_request_days", 30)) != int(next_settings.get("retention_request_days", 30)):
+            return "retention_policy_changed"
+        if int(current.get("retention_aggregate_days", 180)) != int(next_settings.get("retention_aggregate_days", 180)):
+            return "retention_policy_changed"
         return None
 
     def _invalidate_outdated_consents(self, db) -> None:
@@ -576,10 +719,23 @@ class AiPerceptionService:
             (now_iso(), reason),
         )
 
+    @staticmethod
+    def _migrate_settings_columns(db) -> None:
+        cols = {row[1] for row in db.conn.execute("PRAGMA table_info('ai_perception_settings')").fetchall()}
+        if "retention_request_days" not in cols:
+            db.conn.execute(
+                "ALTER TABLE ai_perception_settings ADD COLUMN retention_request_days INTEGER NOT NULL DEFAULT 30"
+            )
+        if "retention_aggregate_days" not in cols:
+            db.conn.execute(
+                "ALTER TABLE ai_perception_settings ADD COLUMN retention_aggregate_days INTEGER NOT NULL DEFAULT 180"
+            )
+
     def _load_settings_row(self, db) -> dict:
         row = db.conn.execute(
             """
-            SELECT cloud_enabled, selected_provider_id, selected_tier, context_enabled, updated_at
+            SELECT cloud_enabled, selected_provider_id, selected_tier, context_enabled,
+                   retention_request_days, retention_aggregate_days, updated_at
             FROM ai_perception_settings
             WHERE settings_id = 1
             """
@@ -589,6 +745,8 @@ class AiPerceptionService:
             "selected_provider_id": row["selected_provider_id"],
             "selected_tier": row["selected_tier"],
             "context_enabled": bool_from_db(row["context_enabled"]),
+            "retention_request_days": int(row["retention_request_days"]),
+            "retention_aggregate_days": int(row["retention_aggregate_days"]),
             "updated_at": row["updated_at"],
         }
 
@@ -721,17 +879,28 @@ class AiPerceptionService:
         return None
 
     def _build_user_payload(self, settings: dict, session: dict, events: List[dict]) -> dict:
-        session_payload = self._build_behavior_session_payload(settings["selected_tier"], session, events)
-        payload = {
-            "behavior_session": session_payload,
-            "context": None,
-            "perception_sequence_view": None,
-        }
-        if settings["selected_tier"] == PerceptionTier.LAYER_3.value and settings["context_enabled"]:
-            payload["context"] = merged_context(events) or None
-        if settings["selected_tier"] == PerceptionTier.LAYER_3.value:
-            payload["perception_sequence_view"] = self.builder.build(events)
-        return payload
+        tier = settings["selected_tier"]
+        session_payload = self._build_behavior_session_payload(tier, session, events)
+
+        psv = None
+        context_fragments = None
+        if tier == PerceptionTier.LAYER_3.value:
+            psv = self.builder.build(events)
+            if settings["context_enabled"]:
+                context_fragments = build_context_fragments(merged_context(events))
+
+        provider_id = settings["selected_provider_id"]
+        consented = settings.get("active_consent") or {}
+        consent_version = consented.get("consent_version") or CURRENT_CONSENT_VERSION.version_id
+
+        return build_canonical_envelope_v1(
+            tier=tier,
+            behavior_session=session_payload,
+            perception_sequence_view=psv,
+            context_fragments=context_fragments,
+            provider_id=provider_id,
+            consent_version=consent_version,
+        )
 
     def _build_behavior_session_payload(self, tier: str, session: dict, events: List[dict]) -> dict:
         latest_title = latest_non_empty(
@@ -767,11 +936,11 @@ class AiPerceptionService:
             "full_raw_event_stream",
         ]
         if tier == PerceptionTier.LAYER_1.value:
-            fields.extend(["window_title", "url", "context", "PerceptionSequenceView"])
+            fields.extend(["window_title", "url", "context_fragments", "PerceptionSequenceView"])
         elif tier == PerceptionTier.LAYER_2.value:
-            fields.extend(["context", "PerceptionSequenceView"])
+            fields.extend(["context_fragments", "PerceptionSequenceView"])
         elif tier == PerceptionTier.LAYER_3.value and not context_enabled:
-            fields.append("context")
+            fields.append("context_fragments")
         return fields
 
     def _insert_audit(

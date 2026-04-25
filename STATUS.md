@@ -201,7 +201,30 @@
 - `node tests/ui/run-tests.js`
   - 结果：passed
 
-## 2026-04-20 补充：AI 感知层授权决策已同步主文档
+## 2026-04-24 补充：AI 感知层 V1b Provider 出站契约已定版
+
+- 已完成 `需求文档/变更评审/2026-04-21_ai_perception_v1b_provider_contract/99_决策.md` 决策写入及全文档同步：
+  - 主规格书 `§ 2.6` 已全面更新，新增以下已锁定内容：
+    - `PerceptionSequenceView` 外部 wire shape v1（含 `offset_sec` 绝对偏移定义）
+    - `context_fragments` 受控结构与长度边界（替代原自由形态 `context dict`）
+    - 外部出站 Envelope（canonical outbound contract v1）与 `BehaviorSession` 字段规则
+    - `Operational Metadata` 最小字段集（开源版存用户本地，默认 30 天请求级 + 180 天日聚合，可配置）
+    - Provider Adapter 运行时边界（fail-close、不落盘、Preview 与 Real Send 强制复用同一 Builder）
+    - Consent 选项式 UI（用户选层级，简洁说明字段，不写法律文案）
+    - Consent 重新确认触发矩阵（新增"当前层级字段清单变化"触发条件）
+  - 待验证清单已将 `Operational Metadata 保留期限` 和 `PerceptionSequenceView 实现规范` 两项标记为已锁定
+- 本轮为文档级更新，代码仍处于 V1a 本地边界闭环，**尚未实现**：
+  - 真实 provider 网络调用
+  - Consent 选项式 UI
+  - `PerceptionSequenceView` 生成逻辑
+  - canonical envelope builder
+
+### 下一步入口（AI 感知层）
+
+1. **【独立实现任务】** 实现 canonical envelope builder（preview 与 real send 共用），对应主规格 § 2.6 外部出站 Envelope
+2. **【独立实现任务】** 实现 `PerceptionSequenceView` 本地生成逻辑（offset_sec 绝对偏移，字段集按 v1 规范）
+3. **【独立实现任务】** 实现 Consent 选项式 UI（Layer 选择 + 字段说明 + 推荐默认 Layer 2）
+4. **【独立实现任务】** 实现 provider adapter 基础骨架（fail-close，不落盘，本地 audit 记录）
 
 - 已按 `需求文档/变更评审/2026-04-20_cloud_labeling_api_privacy/99_决策.md` 完成文档同步链：
   - `00_提案.md` 已吸收阻塞修订与非阻塞采纳项
